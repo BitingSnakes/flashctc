@@ -1,4 +1,5 @@
 # Copyright 2021-present Kensho Technologies, LLC.
+import gc
 import json
 import math
 from multiprocessing.context import SpawnContext
@@ -284,7 +285,9 @@ class TestDecoder(unittest.TestCase):
         text = decoder.decode(TEST_LOGITS)
         self.assertEqual(text, "bunny bunny")
 
-        # verify class variables and cleanup
+        # verify class variables and cleanup (keep a second decoder alive so it is not collected)
+        other_decoder = BeamSearchDecoderCTC(alphabet, language_model)
+        self.assertEqual(other_decoder.decode(TEST_LOGITS), "bunny bunny")
         n_models = len(BeamSearchDecoderCTC.model_container)
         self.assertGreaterEqual(n_models, 2)
         # delete a specific model from container
@@ -293,6 +296,14 @@ class TestDecoder(unittest.TestCase):
         # delete all models
         BeamSearchDecoderCTC.clear_class_models()
         self.assertEqual(len(BeamSearchDecoderCTC.model_container), 0)
+
+    def test_model_released_on_garbage_collection(self):
+        decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
+        model_key = decoder._model_key  # pylint: disable=protected-access
+        self.assertIn(model_key, BeamSearchDecoderCTC.model_container)
+        del decoder
+        gc.collect()
+        self.assertNotIn(model_key, BeamSearchDecoderCTC.model_container)
 
     def test_build_ctcdecoder(self):
         decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
@@ -494,6 +505,19 @@ class TestDecoder(unittest.TestCase):
         worst_beam = beams[-1]
         self.assertEqual(worst_beam.text, "bugs bunny")
 
+        # backwards compatible tuple-style access
+        text, last_lm_state, text_frames, logit_score, lm_score = top_beam
+        self.assertEqual(len(top_beam), 5)
+        self.assertEqual(top_beam[0], top_beam.text)
+        self.assertEqual(text, top_beam.text)
+        self.assertIs(last_lm_state, top_beam.last_lm_state)
+        self.assertIs(text_frames, top_beam.text_frames)
+        self.assertEqual(logit_score, top_beam.logit_score)
+        self.assertEqual(lm_score, top_beam[-1])
+        self.assertEqual(top_beam[:2], (top_beam.text, top_beam.last_lm_state))
+        with self.assertRaises(IndexError):
+            top_beam[5]  # pylint: disable=pointless-statement
+
         # if we add the language model, that should push bugs bunny to the top, far enough to
         # remove all other beams from the output
         decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
@@ -511,6 +535,17 @@ class TestDecoder(unittest.TestCase):
         self.assertEqual(len(beams), 16)
         self.assertEqual(beams[0].text, "bugs bunny")
         self.assertEqual(beams[1].text, "bunny bunny")
+
+    def test_trailing_word_delimiter_lm_score(self):
+        # the same text must get the same LM score whether or not the logits end with a space
+        decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH, alpha=0.5, beta=1.5)
+        ends_with_letter = np.vstack([BUGS_PROBS, SPACE_PROBS, BUNNY_PROBS])
+        ends_with_space = np.vstack([BUGS_PROBS, SPACE_PROBS, BUNNY_PROBS, SPACE_PROBS])
+        for probs in (ends_with_letter, ends_with_space):
+            beam = decoder.decode_beams(np.log(np.clip(probs, 1e-15, 1)))[0]
+            self.assertEqual(beam.text, "bugs bunny")
+            # log10 P(bugs | <s>) = P(bunny | bugs) = P(</s> | bunny) = 0, so only beta per word
+            self.assertAlmostEqual(beam.lm_score - beam.logit_score, 2 * 1.5)
 
     def test_partial_decode(self):
         decoder = build_ctcdecoder(SAMPLE_LABELS)
@@ -742,6 +777,26 @@ class TestDecoder(unittest.TestCase):
         expected_frames = [("bugs", (1, 2)), ("bunny", (2, 5))]
         self.assertEqual(len(top_beam.text_frames), len(expected_frames))
         self.assertListEqual(top_beam.text_frames, expected_frames)
+
+    def test_lone_bpe_token_does_not_split_next_word(self):
+        # a lone "▁" piece considered at a frame must not turn the other candidates at that frame
+        # into word starts; the result must also not depend on the order of the vocabulary
+        labels = [BPE_TOKEN, "▁the", "re", ""]
+        probs = np.full((2, len(labels)), 1e-4)
+        probs[0][1] = 1.0  # "▁the"
+        probs[1][2] = 0.9  # "re"
+        probs[1][0] = 0.1  # lone "▁"
+        logits = np.log(probs)
+        self.assertEqual(build_ctcdecoder(labels).decode(logits), "there")
+        order = [2, 0, 1, 3]
+        decoder = build_ctcdecoder([labels[i] for i in order])
+        self.assertEqual(decoder.decode(logits[:, order]), "there")
+        # the lone "▁" still ends the word
+        probs[1][0], probs[1][2] = 0.9, 0.1
+        self.assertEqual(build_ctcdecoder(labels).decode(np.log(probs)), "the")
+        three = np.full((3, len(labels)), 1e-4)
+        three[0][1], three[1][0], three[2][2] = 1.0, 1.0, 1.0  # "▁the", "▁", "re"
+        self.assertEqual(build_ctcdecoder(labels).decode(np.log(three)), "the re")
 
     def test_realistic_alphabet(self):
         decoder = build_ctcdecoder(LIBRI_LABELS)

@@ -17,6 +17,7 @@ from typing import (
     Collection,
     Dict,
     Iterable,
+    Iterator,
     List,
     Optional,
     Sequence,
@@ -24,6 +25,7 @@ from typing import (
     TypeVar,
     Union,
 )
+import weakref
 
 import numpy as np
 from numpy.typing import NBitBase, NDArray
@@ -116,6 +118,25 @@ class OutputBeam:
         else:
             last_lm_state = self.last_lm_state.get_mp_safe_state()
         return dataclasses.replace(self, last_lm_state=last_lm_state)
+
+    def _as_tuple(self) -> Tuple[Any, ...]:
+        # shallow, unlike dataclasses.astuple which deep-copies the fields
+        return (self.text, self.last_lm_state, self.text_frames, self.logit_score, self.lm_score)
+
+    def __getitem__(self, index: Union[int, slice]) -> Any:
+        """Support indexing for backwards compatibility with the former tuple format."""
+        try:
+            return self._as_tuple()[index]
+        except IndexError:
+            raise IndexError(f"OutputBeam index out of range: {index}") from None
+
+    def __iter__(self) -> Iterator[Any]:
+        """Support tuple unpacking for backwards compatibility with the former tuple format."""
+        return iter(self._as_tuple())
+
+    def __len__(self) -> int:
+        """Return the number of fields of the former tuple format."""
+        return 5
 
 
 # Key for the language model score cache
@@ -288,6 +309,9 @@ class BeamSearchDecoderCTC:
         self._is_bpe = alphabet.is_bpe
         self._model_key = os.urandom(16)
         BeamSearchDecoderCTC.model_container[self._model_key] = language_model
+        # release the language model when the decoder is garbage collected; copies unpickled in
+        # worker processes do not run __init__, so they do not remove the shared model there
+        weakref.finalize(self, BeamSearchDecoderCTC._remove_model, self._model_key)
 
     def reset_params(
         self,
@@ -316,6 +340,11 @@ class BeamSearchDecoderCTC:
     def clear_class_models(cls) -> None:
         """Clear all models from class variable."""
         cls.model_container = {}
+
+    @classmethod
+    def _remove_model(cls, model_key: bytes) -> None:
+        """Remove a model from the class variable if present."""
+        cls.model_container.pop(model_key, None)
 
     def cleanup(self) -> None:
         """Manual cleanup of models in class variable."""
@@ -450,14 +479,10 @@ class BeamSearchDecoderCTC:
                 for beam in beams:
                     # if only blank token or same token
                     if char == "" or beam.last_char == char:
-                        if char == "":
-                            new_end_frame = beam.partial_frames[0]
-                        else:
-                            new_end_frame = frame_idx + 1
                         new_part_frames = (
                             beam.partial_frames
                             if char == ""
-                            else (beam.partial_frames[0], new_end_frame)
+                            else (beam.partial_frames[0], frame_idx + 1)
                         )
                         new_beams.append(
                             Beam(
@@ -477,7 +502,9 @@ class BeamSearchDecoderCTC:
                         clean_char = char
                         if char[:1] == BPE_TOKEN:
                             clean_char = clean_char[1:]
-                        if char[-1:] == BPE_TOKEN:
+                        # the lone BPE_TOKEN already leaves an empty partial word, so the next
+                        # token starts a new word without forcing a break
+                        if len(char) > 1 and char[-1:] == BPE_TOKEN:
                             clean_char = clean_char[:-1]
                             force_next_break = True
                         new_frame_list = (
