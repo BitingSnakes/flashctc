@@ -115,13 +115,13 @@ def _spell_with_sentencepiece(
 ) -> List[Optional[List[str]]]:
     """Split each word into pieces with a SentencePiece model."""
     try:
-        import sentencepiece  # type: ignore # pylint: disable=import-outside-toplevel
+        import sentencepiece  # type: ignore
     except ImportError as err:  # pragma: no cover
         raise ImportError(
             "BPE alphabets need sentencepiece: pip install flashctc[flashlight]"
         ) from err
     processor = sentencepiece.SentencePieceProcessor(model_file=tokenizer_model_path)
-    return processor.encode(  # type: ignore[no-any-return] # pylint: disable=no-member
+    return processor.encode(  # type: ignore[no-any-return]
         words, out_type=str
     )
 

@@ -12,23 +12,11 @@ shopt -s globstar nullglob
 set -e
 
 
-function get_physical_cores() {
-    if [[ -f /proc/cpuinfo ]]
-    then
-        grep "core id" /proc/cpuinfo  |
-        sort -u |
-        wc -l
-    else
-        sysctl -n hw.physicalcpu 2>/dev/null || echo 4
-    fi
-}
-
 
 # Parse input arguments.
 diff_only=0
 any_run_only_set=0
-run_fast_linters=0  # copyright line check, ruff format, ruff check, pydocstyle
-run_pylint=0
+run_fast_linters=0  # copyright line check, ruff format, ruff check
 run_mypy=0
 run_bandit=0
 fix=0
@@ -45,15 +33,6 @@ for i in "$@"; do
             fi
             any_run_only_set=1
             run_fast_linters=1
-            shift;;
-
-        --run-only-pylint )
-            if [ "$any_run_only_set" -eq 1 ]; then
-                echo "Multiple run-only options set, this is not supported.";
-                exit 1;
-            fi
-            any_run_only_set=1
-            run_pylint=1
             shift;;
 
         --run-only-mypy )
@@ -87,7 +66,6 @@ done
 
 if [ "$any_run_only_set" -eq 0 ]; then
     run_fast_linters=1
-    run_pylint=1
     run_mypy=1
     run_bandit=1
 fi
@@ -97,14 +75,9 @@ cd "$(git -C "$(dirname "${0}")" rev-parse --show-toplevel )"
 
 # Get all python files or directories that need to be linted.
 lintable_locations="."
-# pylint doesn't support linting directories that aren't packages:
-# https://github.com/PyCQA/pylint/issues/352
-# Use **/*.py to supply all python files for individual linting.
-pylint_lintable_locations="**/*.py *.py"
 if [ "$diff_only" -eq 1 ] ; then
     # Quotes don't need to be escaped because they nest with $( ).
     lintable_locations="$(git diff --name-only main... | grep ".*\.py$")"
-    pylint_lintable_locations="$lintable_locations"
 fi
 
 # Continue on error to allow ignoring certain linters.
@@ -137,15 +110,6 @@ if [ "$run_fast_linters" -eq 1 ]; then
     fi
     echo -e "\n*** End of ruff check run; exit: $ruff_check_exit_code ***\n"
 
-    echo -e '\n*** Running pydocstyle... ***\n'
-    pydocstyle --config=.pydocstyle $lintable_locations
-    pydocstyle_exit_code=$?
-    echo -e "\n*** End of pydocstyle run, exit: $pydocstyle_exit_code ***\n"
-
-    echo -e '\n*** Running pydocstyle on tests... ***\n'
-    pydocstyle --config=.pydocstyle_test $lintable_locations
-    pydocstyle_test_exit_code=$?
-    echo -e "\n*** End of pydocstyle on tests run, exit: $pydocstyle_test_exit_code ***\n"
 fi
 
 if [ "$run_mypy" -eq 1 ]; then
@@ -155,17 +119,9 @@ if [ "$run_mypy" -eq 1 ]; then
     echo -e "\n*** End of mypy run, exit: $mypy_exit_code ***\n"
 fi
 
-if [ "$run_pylint" -eq 1 ]; then
-    physical_core_count="$(get_physical_cores)"
-    echo -e "\n*** Running pylint using ${physical_core_count} cores... ***\n"
-    pylint --jobs="$physical_core_count" $pylint_lintable_locations
-    pylint_exit_code=$?
-    echo -e "\n*** End of pylint run, exit: $pylint_exit_code ***\n"
-fi
-
 if [ "$run_bandit" -eq 1 ]; then
     echo -e '\n*** Running bandit... ***\n'
-    bandit -r $lintable_locations
+    bandit -r -x ./.venv $lintable_locations
     bandit_exit_code=$?
     echo -e "\n*** End of bandit run, exit: $bandit_exit_code ***\n"
 fi
@@ -175,14 +131,10 @@ if  [[
             ("$run_fast_linters" == 1) && (
                 ("$copyright_line_check_exit_code" != "0") ||
                 ("$ruff_format_exit_code" != "0") ||
-                ("$ruff_check_exit_code" != "0") ||
-                ("$pydocstyle_exit_code" != "0") ||
-                ("$pydocstyle_test_exit_code" != "0")
+                ("$ruff_check_exit_code" != "0")
             )
         ) || (
             ("$run_mypy" == 1) && ("$mypy_exit_code" != "0")
-        ) || (
-            ("$run_pylint" == 1) && ("$pylint_exit_code" != "0")
         ) || (
             ("$run_bandit" == 1) && ("$bandit_exit_code" != "0")
         )
@@ -193,14 +145,9 @@ if  [[
         echo -e "copyright line check exit: $copyright_line_check_exit_code"
         echo -e "ruff format exit: $ruff_format_exit_code"
         echo -e "ruff check exit: $ruff_check_exit_code"
-        echo -e "pydocstyle exit: $pydocstyle_exit_code"
-        echo -e "pydocstyle on tests exit: $pydocstyle_test_exit_code"
     fi
     if [ "$run_mypy" -eq 1 ]; then
         echo -e "mypy exit: $mypy_exit_code"
-    fi
-    if [ "$run_pylint" -eq 1 ]; then
-        echo -e "pylint exit: $pylint_exit_code"
     fi
     if [ "$run_bandit" -eq 1 ]; then
         echo -e "bandit exit: $bandit_exit_code"

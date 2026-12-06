@@ -1,4 +1,0 @@
-graft flashctc/tests/sample_data
-include flashctc/py.typed
-graft tutorials
-include NOTICE

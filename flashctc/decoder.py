@@ -162,7 +162,7 @@ else:
 
 def _get_valid_pool(pool: Optional[Pool]) -> Optional[Pool]:
     """Return the pool if the pool is appropriate for multiprocessing."""
-    context = pool._ctx if pool is not None else None  # type: ignore # pylint: disable=W0212
+    context = pool._ctx if pool is not None else None  # type: ignore
     if isinstance(context, mp.context.SpawnContext):
         logger.warning(
             "Specified pool object has a spawn context, which is not currently supported. "
@@ -1060,7 +1060,7 @@ class BeamSearchDecoderCTC:
                 "See https://pypi.org/project/huggingface-hub/ for installation."
             ) from err
 
-        cached_directory = snapshot_download(  # pylint: disable=not-callable
+        cached_directory = snapshot_download(
             model_id, cache_dir=cache_dir, revision=revision, **kwargs
         )
 

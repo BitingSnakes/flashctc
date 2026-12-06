@@ -1,3 +1,4 @@
+# Copyright 2021-present Kensho Technologies, LLC.
 import math
 
 # default parameters for decoding (can be modified)

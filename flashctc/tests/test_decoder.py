@@ -299,7 +299,7 @@ class TestDecoder(unittest.TestCase):
 
     def test_model_released_on_garbage_collection(self):
         decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
-        model_key = decoder._model_key  # pylint: disable=protected-access
+        model_key = decoder._model_key
         self.assertIn(model_key, BeamSearchDecoderCTC.model_container)
         del decoder
         gc.collect()
@@ -415,7 +415,7 @@ class TestDecoder(unittest.TestCase):
         decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
         text = decoder.decode(TEST_LOGITS)
         self.assertEqual(text, "bugs bunny")
-        text = _greedy_decode(TEST_LOGITS, decoder._alphabet)  # pylint: disable=W0212
+        text = _greedy_decode(TEST_LOGITS, decoder._alphabet)
         self.assertEqual(text, "bunny bunny")
         # setting a token threshold higher than one will force only argmax characters
         text = decoder.decode(TEST_LOGITS, token_min_logp=0.0)
@@ -516,7 +516,7 @@ class TestDecoder(unittest.TestCase):
         self.assertEqual(lm_score, top_beam[-1])
         self.assertEqual(top_beam[:2], (top_beam.text, top_beam.last_lm_state))
         with self.assertRaises(IndexError):
-            top_beam[5]  # pylint: disable=pointless-statement
+            top_beam[5]
 
         # if we add the language model, that should push bugs bunny to the top, far enough to
         # remove all other beams from the output
@@ -945,7 +945,7 @@ class TestSerialization(TempfileTestCase):
 
             new_hub_structure = True
         else:
-            from huggingface_hub.snapshot_download import (  # pylint: disable=import-error
+            from huggingface_hub.snapshot_download import (
                 REPO_ID_SEPARATOR,
             )
 

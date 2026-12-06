@@ -1,7 +1,7 @@
 # Copyright 2021-present Kensho Technologies, LLC.
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["uv_build>=0.10.8,<0.11"]
+build-backend = "uv_build"
 
 [project]
 name = "flashctc"
@@ -9,7 +9,7 @@ version = "0.7.0"
 description = "CTC beam search decoder for speech recognition, with an optional flashlight-text C++ backend."
 readme = "README.md"
 requires-python = ">=3.10"
-authors =  [
+authors = [
     {name = "Kensho Technologies, LLC."},
     {name = "Yehor Smoliakov", email = "egorsmkv@gmail.com"},
 ]
@@ -31,6 +31,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Multimedia :: Sound/Audio :: Speech",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Typing :: Typed",
@@ -45,32 +46,52 @@ dependencies = [
 ]
 
 [project.urls]
-source = "https://github.com/BitingSnakes/flashctc"
-issues = "https://github.com/BitingSnakes/flashctc/issues"
-upstream = "https://github.com/kensho-technologies/pyctcdecode"
+Homepage = "https://github.com/BitingSnakes/flashctc"
+Source = "https://github.com/BitingSnakes/flashctc"
+Issues = "https://github.com/BitingSnakes/flashctc/issues"
+Tutorials = "https://github.com/BitingSnakes/flashctc/tree/main/tutorials"
+Upstream = "https://github.com/kensho-technologies/pyctcdecode"
 
 [project.optional-dependencies]
+# C++ beam search: flashctc.flashlight_backend (flashlight-text has wheels up to Python 3.12)
 flashlight = [
     "flashlight-text>=0.0.7",
     "sentencepiece>=0.1.99",
 ]
-dev = [
-    "bandit",
+# BeamSearchDecoderCTC.load_from_hf_hub
+hub = [
     "huggingface-hub",
-    "hypothesis>=6.14,<7",
-    "jupyter",
-    "mypy",
-    "nbconvert",
-    "nbformat",
-    "pydocstyle",
-    "pylint",
-    "pytest",
-    "pytest-cov",
-    "ruff",
 ]
 
-[tool.setuptools]
-packages = ["flashctc"]
+# uv sync installs the dev group by default
+[dependency-groups]
+dev = [
+    {include-group = "test"},
+    {include-group = "lint"},
+    {include-group = "notebooks"},
+]
+test = [
+    "huggingface-hub",
+    "hypothesis>=6.14,<7",
+    "pytest",
+    "pytest-cov",
+]
+lint = [
+    "bandit",
+    "mypy",
+    "ruff",
+]
+notebooks = [
+    "jupyter",
+    "nbconvert",
+    "nbformat",
+]
+
+[tool.uv.build-backend]
+module-root = ""
+# the sdist carries the tests and tutorials; the wheel only the package
+source-include = ["flashctc/tests/**", "tutorials/**", "NOTICE", "AUTHORS.md"]
+wheel-exclude = ["flashctc/tests/**"]
 
 [tool.ruff]
 line-length = 100
@@ -89,7 +110,43 @@ select = [
     "C4",   # comprehensions
     "SIM",  # simplifications
     "RUF",  # ruff-specific checks
+    "D",    # docstrings (was pydocstyle)
 ]
+ignore = ["D100", "D101", "D104", "D105", "D107", "D202", "D203", "D213", "D406", "D407", "D408", "D409", "D413"]
+
+[tool.ruff.lint.per-file-ignores]
+"flashctc/tests/**" = ["D102", "D103"]
+"scripts/**" = ["D103"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true
+
+[tool.mypy]
+strict = true
+show_error_codes = true
+warn_unused_ignores = false
+exclude = ["^build/", "^dist/", "^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = "flashctc.tests.*"
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["flashctc/tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+
+[tool.coverage.run]
+source = ["flashctc"]
+omit = ["flashctc/tests/*"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "def __repr__",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "^\\s*\\.\\.\\.$",
+]
