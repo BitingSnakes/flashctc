@@ -1,4 +1,4 @@
-# Copyright 2021-present Kensho Technologies, LLC.
+# Copyright 2026-present Yehor Smoliakov. Licensed under the Apache License, Version 2.0.
 """Compare the pure Python decoder with the flashlight-text backend: speed and output agreement.
 
 Uses the LibriSpeech logits from the test data. Without --kenlm it uses the small test LM; for

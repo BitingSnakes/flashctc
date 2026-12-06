@@ -4,3 +4,7 @@
 - Patrick O'Neill (github: poneill)
 - Mikey Shulman (github: mikeyshulman)
 - Jeremy Lopez (github: lopez86)
+
+## flashctc
+
+- Yehor Smoliakov <egorsmkv@gmail.com>

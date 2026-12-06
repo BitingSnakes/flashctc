@@ -1,4 +1,4 @@
-# Copyright 2021-present Kensho Technologies, LLC.
+# Copyright 2026-present Yehor Smoliakov. Licensed under the Apache License, Version 2.0.
 """Experimental beam search backend built on flashlight-text.
 
 Uses the C++ lexicon decoder of `flashlight-text <https://github.com/flashlight/text>`_ with a

@@ -15,11 +15,11 @@ ensure_file_has_copyright_line() {
     filename="$1"
 
     lines_to_examine=2
-    copyright_regex='# Copyright 2[0-9][0-9][0-9]\-present Kensho Technologies, LLC\.'
+    copyright_regex='# Copyright 2[0-9][0-9][0-9]\-present (Kensho Technologies, LLC|Yehor Smoliakov)\.'
 
     file_head=$(head -"$lines_to_examine" "$filename")
     set +e
-    echo "$file_head" | grep --regexp="$copyright_regex" >/dev/null
+    echo "$file_head" | grep -E --regexp="$copyright_regex" >/dev/null
     result="$?"
     set -e
 

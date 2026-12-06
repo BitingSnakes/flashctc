@@ -166,4 +166,4 @@ Licensed under the Apache 2.0 License. Unless required by applicable law or agre
 
 Copyright 2021-present Kensho Technologies, LLC. The present date is determined by the timestamp of the most recent commit in the repository.
 
-This fork modifies the original work; see [NOTICE](https://github.com/BitingSnakes/pyctcdecode/blob/main/NOTICE).
+Modifications copyright 2026-present Yehor Smoliakov (egorsmkv@gmail.com). This fork modifies the original work; see [NOTICE](https://github.com/BitingSnakes/pyctcdecode/blob/main/NOTICE).
