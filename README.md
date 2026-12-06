@@ -102,6 +102,23 @@ The tutorials folder contains many well documented notebook examples on how to r
 
 For more details on how to use all of pyctcdecode's features, have a look at our [main tutorial](tutorials/00_basic_usage.ipynb).
 
+### Experimental: flashlight-text backend
+
+For character alphabets with a KenLM model, an optional backend runs the beam search in C++ with
+[flashlight-text](https://github.com/flashlight/text) (`pip install pyctcdecode[flashlight]`):
+
+```python
+from pyctcdecode.flashlight_backend import FlashlightBeamSearchDecoderCTC
+
+decoder = FlashlightBeamSearchDecoderCTC(labels, "/my/dir/kenlm_model.arpa", unigrams)
+decoder.decode(logits)
+```
+
+It produced the same transcripts as the Python decoder in our benchmark and ran 1.1-4.5x faster
+(2.3-8.6x with `beam_size_token=8`); see `scripts/benchmark_flashlight.py`. It does not support
+BPE alphabets, hotwords, multiple language models or streaming decoding. Words that the language
+model knows but the unigram list leaves out are scored as unknown words.
+
 ### Why pyctcdecode?
 
 In scientific computing, there’s often a tension between a language’s performance and its ease of use for prototyping and experimentation. Although C++ is the conventional choice for CTC decoders, we decided to try building one in Python. This choice allowed us to easily implement experimental features, while keeping runtime competitive through optimizations like caching and beam pruning. We compare the performance of `pyctcdecode` to an industry standard C++ decoder at various beam widths (shown as inline annotations), allowing us to visualize the trade-off of word error rate (y-axis) vs runtime (x-axis). For beam widths of 10 or greater, pyctcdecode yields strictly superior performance, with lower error rates in less time, see code [here](tutorials/03_eval_performance.ipynb).

@@ -218,6 +218,15 @@ def _log_softmax(
     return out
 
 
+def _to_log_probs(logits: NDArray[NpFloat]) -> NDArray[NpFloat]:
+    """Convert a logit matrix (or probabilities) into clipped log probabilities."""
+    if math.isclose(logits.sum(axis=1).mean(), 1):
+        # input looks like probabilities, so take log
+        return np.log(np.clip(logits, MIN_TOKEN_CLIP_P, 1))
+    # convert logits into log probs
+    return np.clip(_log_softmax(logits, axis=1), np.log(MIN_TOKEN_CLIP_P), 0)
+
+
 def _merge_tokens(token_1: str, token_2: str) -> str:
     """Fast, whitespace safe merging of tokens."""
     if len(token_2) == 0:
@@ -724,12 +733,7 @@ class BeamSearchDecoderCTC:
         self._check_logits_dimension(logits)
         hotword_scorer = hotword_scorer or HotwordScorer.build_scorer([], weight=0.0)
         # make sure we have log probs as input
-        if math.isclose(logits.sum(axis=1).mean(), 1):
-            # input looks like probabilities, so take log
-            logits = np.log(np.clip(logits, MIN_TOKEN_CLIP_P, 1))
-        else:
-            # convert logits into log probs
-            logits = np.clip(_log_softmax(logits, axis=1), np.log(MIN_TOKEN_CLIP_P), 0)
+        logits = _to_log_probs(logits)
         beams = self._partial_decode_logits(
             logits,
             beams,
@@ -784,12 +788,7 @@ class BeamSearchDecoderCTC:
         # prepare hotword input
         hotword_scorer = HotwordScorer.build_scorer(hotwords, weight=hotword_weight)
         # make sure we have log probs as input
-        if math.isclose(logits.sum(axis=1).mean(), 1):
-            # input looks like probabilities, so take log
-            logits = np.log(np.clip(logits, MIN_TOKEN_CLIP_P, 1))
-        else:
-            # convert logits into log probs
-            logits = np.clip(_log_softmax(logits, axis=1), np.log(MIN_TOKEN_CLIP_P), 0)
+        logits = _to_log_probs(logits)
         decoded_beams = self._decode_logits(
             logits,
             beam_width=beam_width,
