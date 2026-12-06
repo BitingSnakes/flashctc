@@ -27,6 +27,7 @@ source = "https://github.com/kensho-technologies/pyctcdecode"
 [project.optional-dependencies]
 flashlight = [
     "flashlight-text>=0.0.7",
+    "sentencepiece>=0.1.99",
 ]
 dev = [
     "bandit",

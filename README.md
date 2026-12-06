@@ -104,20 +104,33 @@ For more details on how to use all of pyctcdecode's features, have a look at our
 
 ### Experimental: flashlight-text backend
 
-For character alphabets with a KenLM model, an optional backend runs the beam search in C++ with
-[flashlight-text](https://github.com/flashlight/text) (`pip install pyctcdecode[flashlight]`):
+An optional backend runs the beam search in C++ with
+[flashlight-text](https://github.com/flashlight/text) (`pip install pyctcdecode[flashlight]`).
+It needs a KenLM word model; BPE alphabets also need the SentencePiece model of the acoustic
+model, to spell the words of the unigram list in pieces:
 
 ```python
 from pyctcdecode.flashlight_backend import FlashlightBeamSearchDecoderCTC
 
 decoder = FlashlightBeamSearchDecoderCTC(labels, "/my/dir/kenlm_model.arpa", unigrams)
+# BPE: decoder = FlashlightBeamSearchDecoderCTC(
+#     labels, "/my/dir/kenlm_model.arpa", unigrams, tokenizer_model_path="/my/dir/tokenizer.model"
+# )
 decoder.decode(logits)
 ```
 
-It produced the same transcripts as the Python decoder in our benchmark and ran 1.1-4.5x faster
-(2.3-8.6x with `beam_size_token=8`); see `scripts/benchmark_flashlight.py`. It does not support
-BPE alphabets, hotwords, multiple language models or streaming decoding. Words that the language
-model knows but the unigram list leaves out are scored as unknown words.
+Measured against the Python decoder, with the backend's defaults:
+
+| model | words outside the unigram list | WER (python / flashlight) | decoding speed-up |
+|---|---|---|---|
+| Wav2Vec2-BERT CTC, 512 SentencePiece pieces, 493 clips (45 min) | 8.7% | 5.72% / 5.76% | 5.7x |
+| LibriSpeech character logits, 200k words (`scripts/benchmark_flashlight.py`) | - | same text | 1x |
+
+It does not support hotwords, multiple language models or streaming decoding. Its
+`unk_score_offset` (-5) and `beam_prune_logp` (-15) defaults differ from the Python decoder's,
+because flashlight applies the penalty for out-of-vocabulary words at once; see the notes in
+`pyctcdecode/flashlight_backend.py`. With fewer out-of-vocabulary words, `beam_prune_logp=-10`
+and `unk_score_offset=-10` decode several times faster.
 
 ### Why pyctcdecode?
 

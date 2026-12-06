@@ -73,6 +73,8 @@ def main() -> None:
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--token-min-logp", type=float, default=-5.0)
     parser.add_argument("--beam-size-token", type=int, help="flashlight only, default all")
+    parser.add_argument("--unk-score-offset", type=float, help="flashlight only")
+    parser.add_argument("--beam-prune-logp", type=float, help="flashlight only")
     parser.add_argument("--noisy", type=int, default=10, help="number of noisy utterances")
     parser.add_argument("--noise", type=float, default=3.0, help="logit noise std")
     parser.add_argument("--repeat", type=int, default=10, help="length factor of the long input")
@@ -98,6 +100,11 @@ def main() -> None:
             beam_width=beam_width,
             token_min_logp=args.token_min_logp,
             beam_size_token=args.beam_size_token,
+            **{
+                name: getattr(args, name)
+                for name in ("unk_score_offset", "beam_prune_logp")
+                if getattr(args, name) is not None
+            },
         )
         fl_build = time.perf_counter() - start
         print(
