@@ -75,8 +75,9 @@ def load_unigram_set_from_arpa(arpa_path: str) -> Set[str]:
             elif line == "\\2-grams:":
                 break
             if start_1_gram and len(line) > 0:
+                # "logprob<TAB>word[<TAB>backoff]": the backoff may be left out
                 parts = line.split("\t")
-                if len(parts) == 3:
+                if len(parts) in (2, 3):
                     unigrams.add(parts[1])
     if len(unigrams) == 0:
         raise ValueError("No unigrams found in arpa file. Something is wrong with the file.")
@@ -128,6 +129,13 @@ class HotwordScorer:
         self._match_ptn = match_ptn
         self._char_trie = char_trie
         self._weight = weight
+        # set by build_scorer when there are no hotwords, so callers can skip scoring
+        self._is_empty = False
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether the scorer has no hotwords, so every score is zero."""
+        return self._is_empty
 
     def __contains__(self, item: str) -> bool:
         """Contains."""
@@ -185,7 +193,9 @@ class HotwordScorer:
             match_ptn = re.compile(r"^\b$")
             # empty trie
             char_trie = CharTrie()
-        return cls(match_ptn, char_trie, weight)
+        scorer = cls(match_ptn, char_trie, weight)
+        scorer._is_empty = len(hotwords) == 0
+        return scorer
 
 
 class AbstractLanguageModel(abc.ABC):
@@ -282,21 +292,21 @@ class LanguageModel(AbstractLanguageModel):
         """
         alpha = params.get("alpha")
         if alpha is not None:
-            if not isinstance(alpha, float):
+            if isinstance(alpha, bool) or not isinstance(alpha, (int, float)):
                 raise ValueError(f"alpha must be a float. Got {type(alpha)}.")
-            self.alpha = alpha
+            self.alpha = float(alpha)
 
         beta = params.get("beta")
         if beta is not None:
-            if not isinstance(beta, float):
+            if isinstance(beta, bool) or not isinstance(beta, (int, float)):
                 raise ValueError(f"beta must be a float. Got {type(beta)}.")
-            self.beta = beta
+            self.beta = float(beta)
 
         unk_score_offset = params.get("unk_score_offset")
         if unk_score_offset is not None:
-            if not isinstance(unk_score_offset, float):
+            if isinstance(unk_score_offset, bool) or not isinstance(unk_score_offset, (int, float)):
                 raise ValueError(f"unk_score_offset must be a float. Got {type(unk_score_offset)}.")
-            self.unk_score_offset = unk_score_offset
+            self.unk_score_offset = float(unk_score_offset)
 
         score_boundary = params.get("score_boundary")
         if score_boundary is not None:

@@ -62,6 +62,11 @@ class TestFlashlightBackend(unittest.TestCase):
         with self.assertRaises(ValueError):
             FlashlightBeamSearchDecoderCTC(["b", "u", "g", "s", ""], KENLM_MODEL_PATH)
 
+    def test_binary_model_needs_unigrams(self):
+        # the word list cannot be read from a binary model
+        with self.assertRaises(ValueError):
+            FlashlightBeamSearchDecoderCTC(SAMPLE_LABELS, "/my/dir/model.bin")
+
     def test_out_of_vocabulary_word(self):
         # "buns" is not in the unigram list but can still be decoded; the test LM gives <unk>
         # log10 p = -10, so the unk parts need a wider beam than the default

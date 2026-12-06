@@ -67,7 +67,7 @@ Frames = Tuple[int, int]
 WordFrames = Tuple[str, Frames]
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Beam:
     """Contains all the info needed for decoding a beam."""
 
@@ -78,9 +78,11 @@ class Beam:
     text_frames: List[Frames]
     partial_frames: Frames
     logit_score: float
+    # BPE: the last token ended in a word boundary (like "▁⁇▁"), so the next one starts a new word
+    word_break_pending: bool = dataclasses.field(default=False, kw_only=True)
 
     @classmethod
-    def from_lm_beam(cls, lm_beam: LMBeam) -> "Beam":
+    def from_lm_beam(cls, lm_beam: "Beam") -> "Beam":
         """Create a Beam from an LMBeam by stripping out the LM score."""
         return Beam(
             text=lm_beam.text,
@@ -90,10 +92,11 @@ class Beam:
             text_frames=lm_beam.text_frames,
             partial_frames=lm_beam.partial_frames,
             logit_score=lm_beam.logit_score,
+            word_break_pending=lm_beam.word_break_pending,
         )
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class LMBeam(Beam):
     """Contains everything in a beam plus an additional language model score."""
 
@@ -162,12 +165,21 @@ else:
 
 def _get_valid_pool(pool: Optional[Pool]) -> Optional[Pool]:
     """Return the pool if the pool is appropriate for multiprocessing."""
-    context = pool._ctx if pool is not None else None  # type: ignore
-    if isinstance(context, mp.context.SpawnContext):
+    if pool is None:
+        return None
+    context = pool._ctx  # type: ignore
+    # the language model lives in a class variable, which only forked workers inherit; spawn and
+    # forkserver (the Linux default since Python 3.14) start workers without it
+    if (
+        isinstance(context, mp.context.SpawnContext)
+        or type(context).__name__ == "ForkServerContext"
+    ):
         logger.warning(
-            "Specified pool object has a spawn context, which is not currently supported. "
+            "Specified pool object has a %s context, which is not supported: use "
+            'multiprocessing.get_context("fork").Pool(). '
             "See https://github.com/kensho-technologies/pyctcdecode/issues/65."
-            "\nFalling back to sequential decoding."
+            "\nFalling back to sequential decoding.",
+            context.get_start_method(),
         )
         return None
     return pool
@@ -234,7 +246,7 @@ def _merge_beams(beams: List[Beam]) -> List[Beam]:
     beam_dict = {}
     for beam in beams:
         new_text = _merge_tokens(beam.text, beam.next_word)
-        hash_idx = (new_text, beam.partial_word, beam.last_char)
+        hash_idx = (new_text, beam.partial_word, beam.last_char, beam.word_break_pending)
         if hash_idx not in beam_dict:
             beam_dict[hash_idx] = beam
         else:
@@ -272,6 +284,7 @@ def _prune_history(beams: List[LMBeam], lm_order: int) -> List[Beam]:
             tuple(lm_beam.text.split()[-min_n_history:]),
             lm_beam.partial_word,
             lm_beam.last_char,
+            lm_beam.word_break_pending,
         )
         if hash_idx not in seen_hashes:
             filtered_beams.append(Beam.from_lm_beam(lm_beam))
@@ -288,6 +301,8 @@ class BeamSearchDecoderCTC:
     # storage key for the class variable model_container. This allows for multiple model instances
     # to be loaded at the same time.
     model_container: ClassVar[Dict[bytes, Optional[AbstractLanguageModel]]] = {}
+    # live decoders per model key in this process: copies share the key of their original
+    _model_refs: ClassVar[Dict[bytes, int]] = {}
 
     # serialization filenames
     _ALPHABET_SERIALIZED_FILENAME = "alphabet.json"
@@ -309,9 +324,28 @@ class BeamSearchDecoderCTC:
         self._is_bpe = alphabet.is_bpe
         self._model_key = os.urandom(16)
         BeamSearchDecoderCTC.model_container[self._model_key] = language_model
-        # release the language model when the decoder is garbage collected; copies unpickled in
-        # worker processes do not run __init__, so they do not remove the shared model there
-        weakref.finalize(self, BeamSearchDecoderCTC._remove_model, self._model_key)
+        self._track_model_ref()
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        """Restore a copied or unpickled decoder, which shares the model key of its original."""
+        self.__dict__.update(state)
+        self._track_model_ref()
+
+    def _track_model_ref(self) -> None:
+        """Release the language model once the last decoder using it is garbage collected."""
+        refs = BeamSearchDecoderCTC._model_refs
+        refs[self._model_key] = refs.get(self._model_key, 0) + 1
+        weakref.finalize(self, BeamSearchDecoderCTC._release_model_ref, self._model_key)
+
+    @classmethod
+    def _release_model_ref(cls, model_key: bytes) -> None:
+        """Drop one reference to a model, removing the model with the last one."""
+        count = cls._model_refs.get(model_key, 0) - 1
+        if count > 0:
+            cls._model_refs[model_key] = count
+        else:
+            cls._model_refs.pop(model_key, None)
+            cls.model_container.pop(model_key, None)
 
     def reset_params(
         self,
@@ -340,11 +374,6 @@ class BeamSearchDecoderCTC:
     def clear_class_models(cls) -> None:
         """Clear all models from class variable."""
         cls.model_container = {}
-
-    @classmethod
-    def _remove_model(cls, model_key: bytes) -> None:
-        """Remove a model from the class variable if present."""
-        cls.model_container.pop(model_key, None)
 
     def cleanup(self) -> None:
         """Manual cleanup of models in class variable."""
@@ -385,15 +414,16 @@ class BeamSearchDecoderCTC:
         language_model = self._language_model
         # if no language model available then return raw score + hotwords as lm score
         if language_model is None:
+            has_hotwords = not hotword_scorer.is_empty
             new_beams = []
             for beam in beams:
                 new_text = _merge_tokens(beam.text, beam.next_word)
                 # note that usually this gets scaled with alpha
-                lm_hw_score = (
-                    beam.logit_score
-                    + hotword_scorer.score(new_text)
-                    + hotword_scorer.score_partial_token(beam.partial_word)
-                )
+                lm_hw_score = beam.logit_score
+                if has_hotwords:
+                    lm_hw_score += hotword_scorer.score(
+                        new_text
+                    ) + hotword_scorer.score_partial_token(beam.partial_word)
 
                 new_beams.append(
                     LMBeam(
@@ -405,6 +435,7 @@ class BeamSearchDecoderCTC:
                         partial_frames=beam.partial_frames,
                         logit_score=beam.logit_score,
                         lm_score=lm_hw_score,
+                        word_break_pending=beam.word_break_pending,
                     )
                 )
             return new_beams
@@ -447,6 +478,7 @@ class BeamSearchDecoderCTC:
                     partial_frames=beam.partial_frames,
                     logit_score=beam.logit_score,
                     lm_score=beam.logit_score + lm_score,
+                    word_break_pending=beam.word_break_pending,
                 )
             )
 
@@ -467,14 +499,14 @@ class BeamSearchDecoderCTC:
     ) -> List[Beam]:
         """Decode logits for a set of beams with warmed score caches."""
         language_model = self._language_model
-        # bpe we can also have trailing word boundaries ▁⁇▁ so we may need to remember breaks
-        force_next_break = False
         for frame_idx, logit_col in enumerate(logits, start=processed_frames):
-            max_idx = logit_col.argmax()
-            idx_list = set(np.where(logit_col >= token_min_logp)[0]) | {max_idx}
+            # plain python numbers: arithmetic on numpy scalars is several times slower
+            max_idx = int(logit_col.argmax())
+            idx_list = set(np.flatnonzero(logit_col >= token_min_logp).tolist()) | {max_idx}
+            logit_list = logit_col.tolist()
             new_beams: List[Beam] = []
             for idx_char in idx_list:
-                p_char = logit_col[idx_char]
+                p_char = logit_list[idx_char]
                 char = self._idx2vocab[idx_char]
                 for beam in beams:
                     # if only blank token or same token
@@ -493,20 +525,20 @@ class BeamSearchDecoderCTC:
                                 text_frames=beam.text_frames,
                                 partial_frames=new_part_frames,
                                 logit_score=beam.logit_score + p_char,
+                                word_break_pending=beam.word_break_pending,
                             )
                         )
-                    # if bpe and leading space char
-                    elif self._is_bpe and (char[:1] == BPE_TOKEN or force_next_break):
-                        force_next_break = False
+                    # if bpe and leading space char, or the beam's last token ended a word
+                    elif self._is_bpe and (char[:1] == BPE_TOKEN or beam.word_break_pending):
                         # some tokens are bounded on both sides like ▁⁇▁
                         clean_char = char
                         if char[:1] == BPE_TOKEN:
                             clean_char = clean_char[1:]
                         # the lone BPE_TOKEN already leaves an empty partial word, so the next
-                        # token starts a new word without forcing a break
-                        if len(char) > 1 and char[-1:] == BPE_TOKEN:
+                        # token starts a new word without a pending break
+                        word_break = len(char) > 1 and char[-1:] == BPE_TOKEN
+                        if word_break:
                             clean_char = clean_char[:-1]
-                            force_next_break = True
                         new_frame_list = (
                             beam.text_frames
                             if beam.partial_word == ""
@@ -521,6 +553,7 @@ class BeamSearchDecoderCTC:
                                 text_frames=new_frame_list,
                                 partial_frames=(frame_idx, frame_idx + 1),
                                 logit_score=beam.logit_score + p_char,
+                                word_break_pending=word_break,
                             )
                         )
                     # if not bpe and space char
@@ -569,7 +602,7 @@ class BeamSearchDecoderCTC:
                 cached_p_lm_scores,
             )
             # remove beam outliers
-            max_score = max([b.lm_score for b in scored_beams])
+            max_score = max(b.lm_score for b in scored_beams)
             scored_beams = [b for b in scored_beams if b.lm_score >= max_score + beam_prune_logp]
             # beam pruning by taking highest N prefixes and then filtering down
             trimmed_beams = _sort_and_trim_beams(scored_beams, beam_width)
@@ -578,9 +611,10 @@ class BeamSearchDecoderCTC:
                 lm_order = 1 if language_model is None else language_model.order
                 beams = _prune_history(trimmed_beams, lm_order=lm_order)
             else:
-                beams = [Beam.from_lm_beam(b) for b in trimmed_beams]
+                # an LMBeam is a Beam: the next frame reads only the Beam fields
+                beams = list(trimmed_beams)
 
-        return beams
+        return [b if type(b) is Beam else Beam.from_lm_beam(b) for b in beams]
 
     def _finalize_beams(
         self,
@@ -991,18 +1025,12 @@ class BeamSearchDecoderCTC:
             filepath, BeamSearchDecoderCTC._ALPHABET_SERIALIZED_FILENAME
         )
         contents.remove(BeamSearchDecoderCTC._ALPHABET_SERIALIZED_FILENAME)
-        lm_directory: Optional[str]
-        if contents:
-            if BeamSearchDecoderCTC._LANGUAGE_MODEL_SERIALIZED_DIRECTORY not in contents:
-                raise ValueError(
-                    f"Count not find language model directory. Looking for "
-                    f"{BeamSearchDecoderCTC._LANGUAGE_MODEL_SERIALIZED_DIRECTORY}, found {contents}"
-                )
+        # other files, such as the README.md of a Hugging Face Hub repository, are ignored
+        lm_directory: Optional[str] = None
+        if BeamSearchDecoderCTC._LANGUAGE_MODEL_SERIALIZED_DIRECTORY in contents:
             lm_directory = os.path.join(
                 filepath, BeamSearchDecoderCTC._LANGUAGE_MODEL_SERIALIZED_DIRECTORY
             )
-        else:
-            lm_directory = None
         return {"alphabet": alphabet_filepath, "language_model": lm_directory}
 
     @classmethod

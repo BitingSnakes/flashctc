@@ -2,7 +2,12 @@
 import json
 import unittest
 
-from ..alphabet import Alphabet, _normalize_bpe_alphabet, _normalize_regular_alphabet
+from ..alphabet import (
+    Alphabet,
+    _normalize_bpe_alphabet,
+    _normalize_regular_alphabet,
+    verify_alphabet_coverage,
+)
 
 
 def _approx_beams(beams, precis=5):
@@ -73,6 +78,26 @@ class TestModelHelpers(unittest.TestCase):
         label_list = ["▁a", " "]
         with self.assertRaises(ValueError):
             Alphabet.build_alphabet(label_list)
+
+
+class TestAlphabetDuplicates(unittest.TestCase):
+    def test_duplicates_after_normalization(self):
+        # each pair names the same special token once normalized
+        for labels in (
+            ["", "<pad>", " ", "a"],
+            ["<pad>", "[PAD]", " ", "a"],
+            ["", "<unk>", "[UNK]", " ", "a"],
+            ["", "▁⁇▁", "[UNK]", "▁a"],
+        ):
+            with self.subTest(labels=labels), self.assertRaises(ValueError):
+                Alphabet.build_alphabet(labels)
+
+
+class TestAlphabetCoverage(unittest.TestCase):
+    def test_empty_unigrams(self):
+        # nothing to compare: no warning and no division by zero
+        verify_alphabet_coverage(Alphabet.build_alphabet(["", " ", "a"]), [])
+        verify_alphabet_coverage(Alphabet.build_alphabet(["", " ", "a"]), [""])
 
 
 class TestAlphabetSerialization(unittest.TestCase):

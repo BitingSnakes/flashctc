@@ -186,6 +186,11 @@ class FlashlightBeamSearchDecoderCTC:
         token_idx = {char: idx for idx, char in enumerate(self._labels)}
 
         if unigrams is None:
+            if not kenlm_model_path.endswith(".arpa"):
+                raise ValueError(
+                    "Pass the unigrams with a binary KenLM model: the word list is only read "
+                    "from .arpa files."
+                )
             unigrams = load_unigram_set_from_arpa(kenlm_model_path)
         candidates = sorted({word for word in unigrams if word and word not in _SPECIAL_WORDS})
         if self._is_bpe:
@@ -218,7 +223,8 @@ class FlashlightBeamSearchDecoderCTC:
         # blank is what CTC emits there
         decoder_sil_idx = self._blank_idx if self._sil_idx is None else self._sil_idx
         trie = Trie(len(self._labels), decoder_sil_idx)
-        start_state = self._lm.start(False)
+        # lookahead scores are unigram scores: no context, not the start of a sentence
+        start_state = self._lm.start(True)
         for word, spelling in spellings.items():
             word_idx = self._word_dict.get_index(word)
             score = self._lm.score(start_state, word_idx)[1] if lm_lookahead else 0.0

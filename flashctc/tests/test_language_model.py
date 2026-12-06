@@ -9,7 +9,12 @@ import kenlm
 from pygtrie import CharTrie
 
 from ..constants import LOG_BASE_CHANGE_FACTOR
-from ..language_model import HotwordScorer, LanguageModel, MultiLanguageModel
+from ..language_model import (
+    HotwordScorer,
+    LanguageModel,
+    MultiLanguageModel,
+    load_unigram_set_from_arpa,
+)
 from .helpers import TempfileTestCase
 
 CUR_PATH = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +94,26 @@ class TestLanguageModel(unittest.TestCase):
 
 
 # fuzz tests below generated with `hypothesis write language_model.py` and edited for concision.
+
+
+class TestLanguageModelHelpers(TempfileTestCase):
+    def test_unigrams_without_backoff(self):
+        # the backoff weight of an arpa n-gram is optional
+        path = os.path.join(self.temp_dir, "unigram.arpa")
+        with open(path, "w") as f:
+            f.write(
+                "\\data\\\nngram 1=3\n\n\\1-grams:\n-1.0\t<s>\n-0.5\tbugs\t-0.2\n"
+                "-0.5\tbunny\n\n\\end\\\n"
+            )
+        self.assertEqual(load_unigram_set_from_arpa(path), {"<s>", "bugs", "bunny"})
+
+    def test_reset_params_accepts_ints(self):
+        lm = LanguageModel(kenlm.Model(KENLM_BINARY_PATH), ["bugs", "bunny"])
+        lm.reset_params(alpha=1, beta=0, unk_score_offset=-5)
+        self.assertEqual((lm.alpha, lm.beta, lm.unk_score_offset), (1.0, 0.0, -5.0))
+        self.assertIsInstance(lm.alpha, float)
+        with self.assertRaises(ValueError):
+            lm.reset_params(alpha=True)
 
 
 class TestFuzzMultiLanguageModel(unittest.TestCase):

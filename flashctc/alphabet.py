@@ -140,6 +140,15 @@ class Alphabet:
             normalized_labels = _normalize_bpe_alphabet(labels)
         else:
             normalized_labels = _normalize_regular_alphabet(labels)
+        # different spellings of the blank or unknown token, like "" and "<pad>", become the same
+        duplicates = sorted(
+            {label for label in normalized_labels if normalized_labels.count(label) > 1}
+        )
+        if duplicates:
+            raise ValueError(
+                f"Alphabet entries {duplicates} appear more than once after normalization: "
+                "several labels stand for the same special token, this is not allowed."
+            )
         return cls(normalized_labels, is_bpe)
 
     def dumps(self) -> str:
@@ -161,5 +170,7 @@ def verify_alphabet_coverage(alphabet: Alphabet, unigrams: Collection[str]) -> N
     """Verify if alphabet covers a given unigrams."""
     label_chars = set(alphabet.labels)
     unigram_sample_chars = set("".join(unigrams))
+    if not unigram_sample_chars:
+        return
     if len(unigram_sample_chars - label_chars) / len(unigram_sample_chars) > 0.2:
         logger.warning("Unigrams and labels don't seem to agree.")

@@ -1,7 +1,9 @@
 # Copyright 2021-present Kensho Technologies, LLC.
+import copy
 import gc
 import json
 import math
+import multiprocessing
 from multiprocessing.context import SpawnContext
 import os
 import unittest
@@ -305,6 +307,43 @@ class TestDecoder(unittest.TestCase):
         gc.collect()
         self.assertNotIn(model_key, BeamSearchDecoderCTC.model_container)
 
+    def test_copy_outlives_original(self):
+        decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
+        model_key = decoder._model_key
+        copied = copy.deepcopy(decoder)
+        del decoder
+        gc.collect()
+        # the copy shares the model, which stays until the last decoder using it is collected
+        self.assertEqual(copied.decode(TEST_LOGITS), "bugs bunny")
+        del copied
+        gc.collect()
+        self.assertNotIn(model_key, BeamSearchDecoderCTC.model_container)
+
+    def test_bpe_word_break_is_per_beam(self):
+        # a token ending in a word boundary ("▁⁇▁") makes the next token of the same beam start a
+        # new word; other beams that read a token in the same frame are not affected
+        labels = ["", "▁⁇▁", "▁ab", "c"]
+        decoder = build_ctcdecoder(labels)
+        logits = np.log(
+            np.array(
+                [
+                    [0.1, 0.0001, 0.9, 0.0001],  # ▁ab
+                    [0.1, 0.4, 0.0001, 0.5],  # ▁⁇▁ or c
+                ]
+            )
+        )
+        texts = [beam.text for beam in decoder.decode_beams(logits)]
+        self.assertEqual(texts[0], "abc")
+        self.assertNotIn("ab c", texts)
+        self.assertIn("ab ⁇", texts)
+        # the break survives a blank frame
+        logits = np.log(
+            np.array(
+                [[0.0001, 0.9, 0.1, 0.0001], [0.999, 1e-4, 1e-4, 1e-4], [0.1, 1e-4, 1e-4, 0.9]]
+            )
+        )
+        self.assertEqual(decoder.decode(logits), "⁇ c")
+
     def test_build_ctcdecoder(self):
         decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
         text = decoder.decode(TEST_LOGITS)
@@ -325,6 +364,13 @@ class TestDecoder(unittest.TestCase):
         text_list = decoder.decode_batch(spawn_pool, [TEST_LOGITS] * 5)
         self.assertListEqual(expected_text_list, text_list)
         self.assertFalse(spawn_pool.map_has_run)
+
+        # forkserver workers do not inherit the language model either (Linux default since 3.14)
+        if "forkserver" in multiprocessing.get_all_start_methods():
+            forkserver_pool = MockPool(multiprocessing.get_context("forkserver"))
+            text_list = decoder.decode_batch(forkserver_pool, [TEST_LOGITS] * 5)
+            self.assertListEqual(expected_text_list, text_list)
+            self.assertFalse(forkserver_pool.map_has_run)
 
     def test_logit_shape_mismatch(self):
         decoder = build_ctcdecoder(SAMPLE_LABELS)
@@ -877,6 +923,7 @@ class TestSerialization(TempfileTestCase):
             ("alphabet.json", "language_model"),
             ("alphabet.json",),
             ("README.md", "alphabet.json", "language_model"),  # additional file in dir
+            ("README.md", "alphabet.json"),  # e.g. a Hugging Face Hub repository without an LM
         ]
         bad_filenames = [
             ("language_model",),  # missing alphabet
