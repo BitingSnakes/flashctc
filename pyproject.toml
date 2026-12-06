@@ -56,11 +56,8 @@ flashlight = [
 ]
 dev = [
     "bandit",
-    "black",
-    "flake8",
     "huggingface-hub",
     "hypothesis>=6.14,<7",
-    "isort>=5.0.0,<6",
     "jupyter",
     "mypy",
     "nbconvert",
@@ -69,10 +66,30 @@ dev = [
     "pylint",
     "pytest",
     "pytest-cov",
+    "ruff",
 ]
 
 [tool.setuptools]
 packages = ["flashctc"]
 
-[tool.black]
+[tool.ruff]
 line-length = 100
+target-version = "py310"
+# notebooks and markdown are kept as written
+extend-exclude = ["tutorials", "*.md"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "N",    # naming
+    "B",    # bugbear: likely bugs
+    "C4",   # comprehensions
+    "SIM",  # simplifications
+    "RUF",  # ruff-specific checks
+]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true

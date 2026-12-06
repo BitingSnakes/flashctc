@@ -166,7 +166,7 @@ class FlashlightBeamSearchDecoderCTC:
         """
         if LexiconDecoder is None:
             raise ImportError(
-                "The flashlight backend needs flashlight-text: " "pip install flashctc[flashlight]"
+                "The flashlight backend needs flashlight-text: pip install flashctc[flashlight]"
             )
         alphabet = Alphabet.build_alphabet(labels)
         self._is_bpe = alphabet.is_bpe
@@ -196,10 +196,10 @@ class FlashlightBeamSearchDecoderCTC:
         # each spelling of a character alphabet ends on the space token, which completes the word;
         # a BPE word is complete after its last piece
         spellings = {}
-        for word, pieces in zip(candidates, piece_lists):
+        for word, pieces in zip(candidates, piece_lists, strict=True):
             if pieces and all(piece in token_idx for piece in pieces):
                 spelling = [token_idx[piece] for piece in pieces]
-                spellings[word] = spelling if self._is_bpe else spelling + [token_idx[" "]]
+                spellings[word] = spelling if self._is_bpe else [*spelling, token_idx[" "]]
         # words the alphabet cannot spell can never be decoded
         if len(spellings) < len(candidates):
             logger.warning(
@@ -210,7 +210,7 @@ class FlashlightBeamSearchDecoderCTC:
             raise ValueError("No unigram can be spelled with the alphabet.")
         words = list(spellings)
 
-        self._word_dict = create_word_dict({word: [] for word in words + [UNK_WORD]})
+        self._word_dict = create_word_dict({word: [] for word in [*words, UNK_WORD]})
         self._lm = KenLM(kenlm_model_path, self._word_dict)
         unk_word_idx = self._word_dict.get_index(UNK_WORD)
 

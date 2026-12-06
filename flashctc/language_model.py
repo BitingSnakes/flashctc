@@ -33,7 +33,7 @@ except ImportError:
     )
 
 
-class AbstractLMState(abc.ABC):
+class AbstractLMState(abc.ABC):  # noqa: B024 # a base to extend, nothing is abstract
     """Abstract container for state information."""
 
     def get_mp_safe_state(self) -> Optional["AbstractLMState"]:
@@ -91,7 +91,7 @@ def _prepare_unigram_set(unigrams: Collection[str], kenlm_model: "kenlm.Model") 
             len(unigrams),
         )
     unigram_set = set(unigrams)
-    unigram_set = set([t for t in unigram_set if t in kenlm_model])
+    unigram_set = {t for t in unigram_set if t in kenlm_model}
     retained_fraction = 1.0 if len(unigrams) == 0 else len(unigram_set) / len(unigrams)
     if retained_fraction < 0.1:
         logger.warning(
@@ -106,8 +106,8 @@ def _get_empty_lm_state() -> "kenlm.State":
     """Get unintialized kenlm state."""
     try:
         kenlm_state = kenlm.State()
-    except ImportError:
-        raise ValueError("To use a language model, you need to install kenlm.")
+    except ImportError as err:
+        raise ValueError("To use a language model, you need to install kenlm.") from err
     return kenlm_state
 
 
@@ -227,7 +227,7 @@ class AbstractLanguageModel(abc.ABC):
         """Load a model from a directory."""
         raise NotImplementedError()
 
-    def reset_params(self, **params: Dict[str, Any]) -> None:
+    def reset_params(self, **params: Dict[str, Any]) -> None:  # noqa: B027 # optional to override
         """Reset some of the parameters in place."""
 
 
@@ -356,10 +356,8 @@ class LanguageModel(AbstractLanguageModel):
         lm_score = self._kenlm_model.BaseScore(prev_state.state, word, end_state)
         # override UNK prob. use unigram set if we have because it's faster
         if (
-            len(self._unigram_set) > 0
-            and word not in self._unigram_set
-            or word not in self._kenlm_model
-        ):
+            len(self._unigram_set) > 0 and word not in self._unigram_set
+        ) or word not in self._kenlm_model:
             lm_score += self.unk_score_offset
         # add end of sentence context if needed
         if is_last_word:
@@ -404,7 +402,7 @@ class LanguageModel(AbstractLanguageModel):
                 fi.write(unigram + "\n")
 
         logger.info(
-            "copying kenlm model from %s to %s. " "This may take some time",
+            "copying kenlm model from %s to %s. This may take some time",
             self._kenlm_model.path,
             kenlm_path,
         )
@@ -418,7 +416,7 @@ class LanguageModel(AbstractLanguageModel):
         contents = [c for c in contents if not c.startswith(".") and not c.startswith("__")]
         if len(contents) != 3:
             raise ValueError(
-                f"Found wrong number of files in directory. " f"Expected 3 files, found {contents}"
+                f"Found wrong number of files in directory. Expected 3 files, found {contents}"
             )
         if LanguageModel._ATTRS_SERIALIZED_FILENAME not in contents:
             raise ValueError(f"did not find attributes file in files: {contents}")
@@ -503,7 +501,7 @@ class MultiLanguageModel(AbstractLanguageModel):
             )
         score = 0.0
         end_state = []
-        for lm_prev_state, lm in zip(prev_state.states, self._language_models):
+        for lm_prev_state, lm in zip(prev_state.states, self._language_models, strict=True):
             lm_score, lm_end_state = lm.score(lm_prev_state, word, is_last_word=is_last_word)
             score += lm_score
             end_state.append(lm_end_state)

@@ -20,9 +20,7 @@ logger = logging.getLogger(__name__)
 
 def _check_if_bpe(labels: List[str]) -> bool:
     """Check if input alphabet is BPE or not."""
-    is_bpe = any([s.startswith("##") for s in labels]) or any(
-        [s.startswith(BPE_TOKEN) for s in labels]
-    )
+    is_bpe = any(s.startswith("##") for s in labels) or any(s.startswith(BPE_TOKEN) for s in labels)
     if is_bpe:
         logger.info("Alphabet determined to be of BPE style.")
     else:
@@ -62,7 +60,7 @@ def _normalize_regular_alphabet(labels: List[str]) -> List[str]:
             )
             normalized_labels[n] = UNK_TOKEN
     # additional checks
-    if any([len(c) > 1 for c in normalized_labels]):
+    if any(len(c) > 1 for c in normalized_labels):
         logger.warning(
             "Found entries of length > 1 in alphabet. This is unusual unless style is BPE, but the "
             "alphabet was not recognized as BPE type. Is this correct?"
@@ -76,9 +74,7 @@ def _convert_bpe_token_style(token: str) -> str:
     """Convert token from ## style bpe format to ▁ style."""
     if token.startswith("##"):
         return token[2:]
-    elif SPECIAL_TOKEN_PTN.match(token) or token in ("", BPE_TOKEN, UNK_BPE_TOKEN):
-        return token
-    elif token in ("<unk>", UNK_BPE_TOKEN):
+    elif SPECIAL_TOKEN_PTN.match(token) or token in ("", "<unk>", BPE_TOKEN, UNK_BPE_TOKEN):
         return token
     else:
         return BPE_TOKEN + token
@@ -88,7 +84,7 @@ def _normalize_bpe_alphabet(labels: List[str]) -> List[str]:
     """Normalize alphabet for bpe decoder."""
     normalized_labels = labels[:]
     # if BPE is of style '##' then convert it
-    if any([s.startswith("##") for s in labels]):
+    if any(s.startswith("##") for s in labels):
         normalized_labels = [_convert_bpe_token_style(c) for c in normalized_labels]
     # substituted ctc blank char
     for n, label in enumerate(normalized_labels):
@@ -115,7 +111,7 @@ def _verify_alphabet(labels: List[str], is_bpe: bool) -> None:
     if len(labels) != len(set(labels)):
         raise ValueError("Alphabet contains duplicate entries, this is not allowed.")
     # check if space character is absent in bpe alphabet
-    if is_bpe and any([" " in s for s in labels]):
+    if is_bpe and any(" " in s for s in labels):
         raise ValueError("Space token ' ' found in vocabulary even though it looks like BPE.")
 
 

@@ -129,7 +129,9 @@ class TestFlashlightBackendBpe(TempfileTestCase):
                 beam = decoder.decode_beams(logits)[0]
                 self.assertEqual(beam.text, python_decoder.decode(logits))
                 self.assertEqual(beam.text, "bugs bunny")
-                self.assertEqual(beam.text_frames, list(zip(["bugs", "bunny"], frames)))
+                self.assertEqual(
+                    beam.text_frames, list(zip(["bugs", "bunny"], frames, strict=True))
+                )
                 # every frame scored with the token of the best path
                 self.assertAlmostEqual(beam.logit_score, len(pieces) * np.log(0.9), places=4)
                 self.assertAlmostEqual(beam.lm_score, beam.logit_score + 2 * 1.5, places=4)

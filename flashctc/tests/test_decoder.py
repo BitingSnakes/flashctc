@@ -73,7 +73,7 @@ def _approx_output_beams(beams, precis=5):
 
 
 def _greedy_decode(logits, alphabet):
-    label_dict = {n: c for n, c in enumerate(alphabet.labels)}
+    label_dict = dict(enumerate(alphabet.labels))
     prev_c = None
     out = []
     for n in logits.argmax(axis=1):
@@ -576,7 +576,7 @@ class TestDecoder(unittest.TestCase):
         self.assertEqual([(0, 6), (7, 13)], partial_final_beams[0].text_frames)
         self.assertAlmostEqual(-2.6933782130551505, partial_final_beams[0].logit_score)
 
-        for final_beam, partial_final_beam in zip(final_beams, partial_final_beams):
+        for final_beam, partial_final_beam in zip(final_beams, partial_final_beams, strict=True):
             self.assertEqual(final_beam.text, partial_final_beam.text)
             self.assertEqual(final_beam.text_frames, partial_final_beam.text_frames)
             self.assertAlmostEqual(final_beam.logit_score, partial_final_beam.logit_score)
@@ -584,7 +584,9 @@ class TestDecoder(unittest.TestCase):
         # Now we want to confirm that partial decoding matches full decoding
         decoded_beams = decoder.decode_beams(TEST_LOGITS)
         self.assertEqual(len(decoded_beams), len(partial_final_beams))
-        for decoded_beam, partial_final_beam in zip(decoded_beams, partial_final_beams):
+        for decoded_beam, partial_final_beam in zip(
+            decoded_beams, partial_final_beams, strict=True
+        ):
             self.assertEqual(decoded_beam.text, partial_final_beam.text)
             self.assertEqual(
                 [text_frame[1] for text_frame in decoded_beam.text_frames],
@@ -610,7 +612,9 @@ class TestDecoder(unittest.TestCase):
         decoded_beams = decoder.decode_beams(TEST_LOGITS)
         self.assertEqual("bugs bunny", partial_final_beams[0].text)
         self.assertEqual(len(decoded_beams), len(partial_final_beams))
-        for decoded_beam, partial_final_beam in zip(decoded_beams, partial_final_beams):
+        for decoded_beam, partial_final_beam in zip(
+            decoded_beams, partial_final_beams, strict=True
+        ):
             self.assertEqual(decoded_beam.text, partial_final_beam.text)
             self.assertEqual(
                 [text_frame[1] for text_frame in decoded_beam.text_frames],
@@ -655,7 +659,9 @@ class TestDecoder(unittest.TestCase):
         decoded_beams = decoder.decode_beams(TEST_LOGITS, hotwords=["bugs"], hotword_weight=25.0)
         self.assertEqual("bugs bunny", partial_final_beams[0].text)
         self.assertEqual(len(decoded_beams), len(partial_final_beams))
-        for decoded_beam, partial_final_beam in zip(decoded_beams, partial_final_beams):
+        for decoded_beam, partial_final_beam in zip(
+            decoded_beams, partial_final_beams, strict=True
+        ):
             self.assertEqual(decoded_beam.text, partial_final_beam.text)
             self.assertEqual(
                 [text_frame[1] for text_frame in decoded_beam.text_frames],

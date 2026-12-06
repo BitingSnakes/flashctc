@@ -24,7 +24,7 @@ from flashctc.flashlight_backend import FlashlightBeamSearchDecoderCTC
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLE_DATA = os.path.join(ROOT, "flashctc", "tests", "sample_data")
-LABELS = [" "] + list("abcdefghijklmnopqrstuvwxyz'") + [""]
+LABELS = [" ", *list("abcdefghijklmnopqrstuvwxyz'"), ""]
 
 
 def word_errors(ref: str, hyp: str) -> Tuple[int, int]:
@@ -124,14 +124,15 @@ def main() -> None:
                 args.runs,
             )
             fl_time, fl_texts = time_decode(fl.decode, utts, args.runs)
-            same = sum(a == b for a, b in zip(py_texts, fl_texts))
-            errs, words = map(sum, zip(*(word_errors(a, b) for a, b in zip(py_texts, fl_texts))))
+            same = sum(a == b for a, b in zip(py_texts, fl_texts, strict=True))
+            pairs = [word_errors(a, b) for a, b in zip(py_texts, fl_texts, strict=True)]
+            errs, words = (sum(pair[i] for pair in pairs) for i in (0, 1))
             print(
                 f"| {name} | {n_frames[name]} | {py_time:.3f} | {fl_time:.3f} | "
                 f"{py_time / fl_time:.1f}x | {same}/{len(utts)} | "
                 f"{100 * errs / max(words, 1):.2f}% |"
             )
-            for a, b in zip(py_texts, fl_texts):
+            for a, b in zip(py_texts, fl_texts, strict=True):
                 if a != b:
                     print(f"|  | | py: `{a[:90]}` | fl: `{b[:90]}` | | | |")
 

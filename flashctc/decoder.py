@@ -14,6 +14,7 @@ import sys
 from typing import (
     TYPE_CHECKING,
     Any,
+    ClassVar,
     Collection,
     Dict,
     Iterable,
@@ -161,9 +162,8 @@ else:
 
 def _get_valid_pool(pool: Optional[Pool]) -> Optional[Pool]:
     """Return the pool if the pool is appropriate for multiprocessing."""
-    if pool is not None and isinstance(
-        pool._ctx, mp.context.SpawnContext  # type: ignore [attr-defined] # pylint: disable=W0212
-    ):
+    context = pool._ctx if pool is not None else None  # type: ignore # pylint: disable=W0212
+    if isinstance(context, mp.context.SpawnContext):
         logger.warning(
             "Specified pool object has a spawn context, which is not currently supported. "
             "See https://github.com/kensho-technologies/pyctcdecode/issues/65."
@@ -287,7 +287,7 @@ class BeamSearchDecoderCTC:
     # Specifically we create a random dictionary key during object instantiation which becomes the
     # storage key for the class variable model_container. This allows for multiple model instances
     # to be loaded at the same time.
-    model_container: Dict[bytes, Optional[AbstractLanguageModel]] = {}
+    model_container: ClassVar[Dict[bytes, Optional[AbstractLanguageModel]]] = {}
 
     # serialization filenames
     _ALPHABET_SERIALIZED_FILENAME = "alphabet.json"
@@ -305,7 +305,7 @@ class BeamSearchDecoderCTC:
             language_model: convenience class to store language model functionality
         """
         self._alphabet = alphabet
-        self._idx2vocab = {n: c for n, c in enumerate(self._alphabet.labels)}
+        self._idx2vocab = dict(enumerate(self._alphabet.labels))
         self._is_bpe = alphabet.is_bpe
         self._model_key = os.urandom(16)
         BeamSearchDecoderCTC.model_container[self._model_key] = language_model
@@ -510,7 +510,7 @@ class BeamSearchDecoderCTC:
                         new_frame_list = (
                             beam.text_frames
                             if beam.partial_word == ""
-                            else beam.text_frames + [beam.partial_frames]
+                            else [*beam.text_frames, beam.partial_frames]
                         )
                         new_beams.append(
                             Beam(
@@ -528,7 +528,7 @@ class BeamSearchDecoderCTC:
                         new_frame_list = (
                             beam.text_frames
                             if beam.partial_word == ""
-                            else beam.text_frames + [beam.partial_frames]
+                            else [*beam.text_frames, beam.partial_frames]
                         )
                         new_beams.append(
                             Beam(
@@ -600,7 +600,7 @@ class BeamSearchDecoderCTC:
                 new_token_times = (
                     beam.text_frames
                     if beam.partial_word == ""
-                    else beam.text_frames + [beam.partial_frames]
+                    else [*beam.text_frames, beam.partial_frames]
                 )
                 new_beams.append(
                     Beam(
@@ -685,7 +685,7 @@ class BeamSearchDecoderCTC:
                     if (lm_beam.text, True) in cached_lm_scores
                     else None
                 ),
-                text_frames=list(zip(lm_beam.text.split(), lm_beam.text_frames)),
+                text_frames=list(zip(lm_beam.text.split(), lm_beam.text_frames, strict=False)),
                 logit_score=lm_beam.logit_score,
                 lm_score=lm_beam.lm_score,  # same as logit_score if lm is missing
             )
@@ -1054,11 +1054,11 @@ class BeamSearchDecoderCTC:
 
         try:
             from huggingface_hub import snapshot_download  # type: ignore
-        except ImportError:
+        except ImportError as err:
             raise ImportError(
                 "You need to install huggingface_hub to use `load_from_hf_hub`. "
                 "See https://pypi.org/project/huggingface-hub/ for installation."
-            )
+            ) from err
 
         cached_directory = snapshot_download(  # pylint: disable=not-callable
             model_id, cache_dir=cache_dir, revision=revision, **kwargs

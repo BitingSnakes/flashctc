@@ -108,7 +108,7 @@ class TestFuzzMultiLanguageModel(unittest.TestCase):
             ),
         ),
     )
-    def test_fuzz_MultiLanguageModel(self, language_models):
+    def test_fuzz_multi_language_model(self, language_models):
         if len(language_models) >= 2:
             MultiLanguageModel(language_models=language_models)
         else:
@@ -118,7 +118,7 @@ class TestFuzzMultiLanguageModel(unittest.TestCase):
 
 class TestHotwordScorer(unittest.TestCase):
     @given(match_ptn=st.just(re.compile("")), char_trie=st.builds(CharTrie), weight=st.floats())
-    def test_fuzz_HotwordScorer(self, match_ptn, char_trie, weight):
+    def test_fuzz_hotword_scorer(self, match_ptn, char_trie, weight):
         HotwordScorer(match_ptn=match_ptn, char_trie=char_trie, weight=weight)
 
     @given(
@@ -132,7 +132,7 @@ class TestHotwordScorer(unittest.TestCase):
         score_boundary=st.booleans(),
         partial_token=st.text(),
     )
-    def test_fuzz_LanguageModel(
+    def test_fuzz_language_model(
         self, unigrams, alpha, beta, unk_score_offset, score_boundary, partial_token
     ):
         kenlm_model = kenlm.Model(KENLM_BINARY_PATH)

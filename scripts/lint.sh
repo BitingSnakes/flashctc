@@ -27,7 +27,7 @@ function get_physical_cores() {
 # Parse input arguments.
 diff_only=0
 any_run_only_set=0
-run_fast_linters=0  # copyright line check, isort, black, flake8, pydocstyle
+run_fast_linters=0  # copyright line check, ruff format, ruff check, pydocstyle
 run_pylint=0
 run_mypy=0
 run_bandit=0
@@ -117,30 +117,25 @@ if [ "$run_fast_linters" -eq 1 ]; then
     copyright_line_check_exit_code=$?
     echo -e "\n*** End of copyright line check run; exit: $copyright_line_check_exit_code ***\n"
 
-    echo -e '*** Running isort... ***\n'
+    echo -e '*** Running ruff format... ***\n'
     if [ "$fix" -eq 1 ]; then
-        isort --settings-path=setup.cfg $lintable_locations
-        isort_exit_code=$?
+        ruff format $lintable_locations
+        ruff_format_exit_code=$?
     else
-        isort --check-only --diff --settings-path=setup.cfg  $lintable_locations
-        isort_exit_code=$?
+        ruff format --check --diff $lintable_locations
+        ruff_format_exit_code=$?
     fi
-    echo -e "\n*** End of isort run; exit: $isort_exit_code ***\n"
+    echo -e "\n*** End of ruff format run; exit: $ruff_format_exit_code ***\n"
 
-    echo -e '*** Running black... ***\n'
+    echo -e '*** Running ruff check... ***\n'
     if [ "$fix" -eq 1 ]; then
-        black .
-        black_exit_code=$?
+        ruff check --fix $lintable_locations
+        ruff_check_exit_code=$?
     else
-        black --check --diff .
-        black_exit_code=$?
+        ruff check $lintable_locations
+        ruff_check_exit_code=$?
     fi
-    echo -e "\n*** End of black run; exit: $black_exit_code ***\n"
-
-    echo -e '*** Running flake8... ***\n'
-    flake8 --config=setup.cfg $lintable_locations
-    flake_exit_code=$?
-    echo -e "\n*** End of flake8 run, exit: $flake_exit_code ***\n"
+    echo -e "\n*** End of ruff check run; exit: $ruff_check_exit_code ***\n"
 
     echo -e '\n*** Running pydocstyle... ***\n'
     pydocstyle --config=.pydocstyle $lintable_locations
@@ -179,9 +174,8 @@ if  [[
         (
             ("$run_fast_linters" == 1) && (
                 ("$copyright_line_check_exit_code" != "0") ||
-                ("$isort_exit_code" != "0") ||
-                ("$black_exit_code" != "0") ||
-                ("$flake_exit_code" != "0") ||
+                ("$ruff_format_exit_code" != "0") ||
+                ("$ruff_check_exit_code" != "0") ||
                 ("$pydocstyle_exit_code" != "0") ||
                 ("$pydocstyle_test_exit_code" != "0")
             )
@@ -197,9 +191,8 @@ if  [[
 
     if [ "$run_fast_linters" -eq 1 ]; then
         echo -e "copyright line check exit: $copyright_line_check_exit_code"
-        echo -e "isort exit: $isort_exit_code"
-        echo -e "black exit: $black_exit_code"
-        echo -e "flake8 exit: $flake_exit_code"
+        echo -e "ruff format exit: $ruff_format_exit_code"
+        echo -e "ruff check exit: $ruff_check_exit_code"
         echo -e "pydocstyle exit: $pydocstyle_exit_code"
         echo -e "pydocstyle on tests exit: $pydocstyle_test_exit_code"
     fi

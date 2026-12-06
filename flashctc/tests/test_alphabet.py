@@ -7,7 +7,7 @@ from ..alphabet import Alphabet, _normalize_bpe_alphabet, _normalize_regular_alp
 
 def _approx_beams(beams, precis=5):
     """Return beams with scores rounded."""
-    return [tuple(list(b[:-1]) + [round(b[-1], precis)]) for b in beams]
+    return [(*b[:-1], round(b[-1], precis)) for b in beams]
 
 
 KNOWN_MAPPINGS = [
