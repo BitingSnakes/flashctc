@@ -1,0 +1,11 @@
+flashctc
+Copyright 2021-present Kensho Technologies, LLC.
+
+This product is a modified version of pyctcdecode
+(https://github.com/kensho-technologies/pyctcdecode), developed by Kensho Technologies, LLC.
+and licensed under the Apache License, Version 2.0.
+
+Changes from pyctcdecode 0.6.0 include: renaming the package to flashctc, fixes from upstream
+pull requests, NumPy 2 support, KenLM bindings from camel-kenlm, and an optional beam search backend built on flashlight-text
+(flashctc/flashlight_backend.py). See the git history of
+https://github.com/BitingSnakes/pyctcdecode for the full list of changes.

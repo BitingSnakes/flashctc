@@ -1,3 +1,4 @@
-graft pyctcdecode/tests/sample_data
-include pyctcdecode/py.typed
+graft flashctc/tests/sample_data
+include flashctc/py.typed
 graft tutorials
+include NOTICE

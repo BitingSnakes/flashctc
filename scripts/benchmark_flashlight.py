@@ -18,12 +18,12 @@ from typing import Callable, Dict, List, Sequence, Tuple
 
 import numpy as np
 
-from pyctcdecode import build_ctcdecoder
-from pyctcdecode.flashlight_backend import FlashlightBeamSearchDecoderCTC
+from flashctc import build_ctcdecoder
+from flashctc.flashlight_backend import FlashlightBeamSearchDecoderCTC
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SAMPLE_DATA = os.path.join(ROOT, "pyctcdecode", "tests", "sample_data")
+SAMPLE_DATA = os.path.join(ROOT, "flashctc", "tests", "sample_data")
 LABELS = [" "] + list("abcdefghijklmnopqrstuvwxyz'") + [""]
 
 

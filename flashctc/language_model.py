@@ -29,8 +29,8 @@ try:
     import kenlm  # type: ignore
 except ImportError:
     logger.warning(
-        "kenlm python bindings are not installed. Most likely you want to install it using: "
-        "pip install https://github.com/kpu/kenlm/archive/master.zip"
+        "kenlm python bindings are not installed, so language models are not available. "
+        "Install them with: pip install camel-kenlm"
     )
 
 

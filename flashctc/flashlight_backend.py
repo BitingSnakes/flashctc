@@ -2,33 +2,33 @@
 """Experimental beam search backend built on flashlight-text.
 
 Uses the C++ lexicon decoder of `flashlight-text <https://github.com/flashlight/text>`_ with a
-KenLM word language model. Install it with ``pip install pyctcdecode[flashlight]``.
+KenLM word language model. Install it with ``pip install flashctc[flashlight]``.
 
 This backend covers the common case of a KenLM word model with a word list, for character
 alphabets and, given the SentencePiece model that defines the pieces, for BPE alphabets.
-Compared to :class:`pyctcdecode.BeamSearchDecoderCTC` it:
+Compared to :class:`flashctc.BeamSearchDecoderCTC` it:
 
 - decodes from the word list: an out-of-vocabulary word is spelled in parts, each scored as the
   language model's unk word, and a word the language model knows but the list leaves out is
   scored as unk too. A part that begins a known word also gets ``unk_score_offset``, at the
   frame where it ends, while the beams that go on spelling the known word pay nothing yet, so
   beam pruning drops it unless the offset is small or the beam wide. The defaults are therefore
-  ``unk_score_offset=-5`` and ``beam_prune_logp=-15`` rather than pyctcdecode's -10 and -10.
+  ``unk_score_offset=-5`` and ``beam_prune_logp=-15`` rather than the Python decoder's -10 and -10.
   On a BPE model (512 SentencePiece pieces, 8.7% of the words out of the list) they gave WER
-  5.76% against pyctcdecode's 5.72%, decoding 5.7x faster; pyctcdecode's values gave 17.1%.
-  On LibriSpeech logits (characters, 200k words) they gave the same text as pyctcdecode at
+  5.76% against the Python decoder's 5.72%, decoding 5.7x faster; its values gave 17.1%.
+  On LibriSpeech logits (characters, 200k words) they gave the same text as the Python decoder at
   about its speed; -10 and -10 there decode 3-11x faster with nearly the same text,
 - spells each word of the list in pieces the way the SentencePiece model does, so for BPE
   alphabets it only follows that segmentation of a word,
 - does not support hotwords, multiple language models or streaming (``decode_beams`` over the
   whole utterance only),
-- scores a word with the language model once it is complete, like pyctcdecode; with
+- scores a word with the language model once it is complete, like the Python decoder; with
   ``lm_lookahead=True`` a partial word is scored ahead with the best unigram score of the words
   it starts (flashlight's trie smearing), which prunes more but can drop words that are unlikely
   on their own and likely in context,
-- applies ``token_min_logp`` like pyctcdecode: tokens below it (except the best one of a frame)
-  are masked, and each frame tries only as many of its best tokens as the frame with the most
-  kept tokens has. ``beam_size_token`` additionally caps the number of tokens tried per frame.
+- applies ``token_min_logp`` like the Python decoder: tokens below it (except the best one of a
+  frame) are masked, and each frame tries only as many of its best tokens as the frame with the
+  most kept tokens has. ``beam_size_token`` additionally caps the number of tokens tried per frame.
 """
 
 from __future__ import annotations
@@ -69,7 +69,7 @@ except ImportError:  # pragma: no cover
 logger = logging.getLogger(__name__)
 
 UNK_WORD = "<unk>"
-# defaults that differ from pyctcdecode's (-10 and -10), see the module notes
+# defaults that differ from the Python decoder's (-10 and -10), see the module notes
 FLASHLIGHT_UNK_LOGP_OFFSET = -5.0
 FLASHLIGHT_PRUNE_LOGP = -15.0
 _SPECIAL_WORDS = {"<s>", "</s>", UNK_WORD}
@@ -119,7 +119,7 @@ def _spell_with_sentencepiece(
         import sentencepiece  # type: ignore # pylint: disable=import-outside-toplevel
     except ImportError as err:  # pragma: no cover
         raise ImportError(
-            "BPE alphabets need sentencepiece: pip install pyctcdecode[flashlight]"
+            "BPE alphabets need sentencepiece: pip install flashctc[flashlight]"
         ) from err
     processor = sentencepiece.SentencePieceProcessor(model_file=tokenizer_model_path)
     return processor.encode(  # type: ignore[no-any-return] # pylint: disable=no-member
@@ -168,7 +168,7 @@ class FlashlightBeamSearchDecoderCTC:
         if LexiconDecoder is None:
             raise ImportError(
                 "The flashlight backend needs flashlight-text: "
-                "pip install pyctcdecode[flashlight]"
+                "pip install flashctc[flashlight]"
             )
         alphabet = Alphabet.build_alphabet(labels)
         self._is_bpe = alphabet.is_bpe
@@ -246,7 +246,7 @@ class FlashlightBeamSearchDecoderCTC:
         self._options = {
             "beam_size": beam_width,
             "beam_threshold": -beam_prune_logp,
-            # kenlm returns log10 probabilities, pyctcdecode weights natural logs
+            # kenlm returns log10 probabilities, the Python decoder weights natural logs
             "lm_weight": alpha * LOG_BASE_CHANGE_FACTOR,
             "word_score": beta,
             "unk_score": unk_score_offset,

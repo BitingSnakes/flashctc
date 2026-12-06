@@ -58,8 +58,8 @@ try:
     import kenlm  # type: ignore
 except ImportError:
     logger.warning(
-        "kenlm python bindings are not installed. Most likely you want to install it using: "
-        "pip install https://github.com/kpu/kenlm/archive/master.zip"
+        "kenlm python bindings are not installed, so language models are not available. "
+        "Install them with: pip install camel-kenlm"
     )
 
 # type hints
@@ -1051,7 +1051,7 @@ class BeamSearchDecoderCTC:
         else:
             from importlib_metadata import metadata
 
-        library_name = metadata("pyctcdecode")["Name"]
+        library_name = metadata("flashctc")["Name"]
         cache_dir = cache_dir or os.path.join(Path.home(), ".cache", library_name)
 
         try:

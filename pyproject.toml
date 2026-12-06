@@ -1,28 +1,51 @@
 # Copyright 2021-present Kensho Technologies, LLC.
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pyctcdecode"
-version = "0.6.0"
-description = "CTC beam search decoder for speech recognition."
+name = "flashctc"
+version = "0.7.0"
+description = "CTC beam search decoder for speech recognition, with an optional flashlight-text C++ backend."
 readme = "README.md"
-requires-python = ">=3.7"
+requires-python = ">=3.9"
 authors =  [
-    {name = "Kensho Technologies, LLC.", email = "pyctcdecode-maintainer@kensho.com"},
+    {name = "Kensho Technologies, LLC."},
 ]
-# Apache 2.0
-license = {file = "LICENSE"}
+maintainers = [
+    {name = "BitingSnakes"},
+]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "AUTHORS.md"]
+keywords = ["ctc", "beam search", "speech recognition", "asr", "kenlm", "language model", "decoder"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
 
 dependencies = [
+    # KenLM python bindings (import kenlm) with prebuilt wheels:
+    # https://github.com/CAMeL-Lab/camel-kenlm
+    "camel-kenlm>=2026.2.7",
     "numpy>=1.15.0,<3.0.0",
     "pygtrie>=2.1,<3.0",
-    "importlib-metadata<5;python_version=='3.7'",
 ]
 
 [project.urls]
-source = "https://github.com/kensho-technologies/pyctcdecode"
+source = "https://github.com/BitingSnakes/pyctcdecode"
+issues = "https://github.com/BitingSnakes/pyctcdecode/issues"
+upstream = "https://github.com/kensho-technologies/pyctcdecode"
 
 [project.optional-dependencies]
 flashlight = [
@@ -47,7 +70,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["pyctcdecode"]
+packages = ["flashctc"]
 
 [tool.black]
 line-length = 100
