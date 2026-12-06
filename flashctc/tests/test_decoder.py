@@ -6,6 +6,7 @@ import math
 import multiprocessing
 from multiprocessing.context import SpawnContext
 import os
+import pickle  # nosec B403 # round-trips the test's own beams
 import unittest
 
 from hypothesis import given, settings
@@ -318,6 +319,34 @@ class TestDecoder(unittest.TestCase):
         del copied
         gc.collect()
         self.assertNotIn(model_key, BeamSearchDecoderCTC.model_container)
+
+    def test_beam_tuples(self):
+        # positional construction as in pyctcdecode; word_break_pending is optional
+        beam = Beam("bugs", "", "bun", "n", [(0, 4)], (5, 7), -1.5)
+        self.assertFalse(beam.word_break_pending)
+        lm_beam = LMBeam("bugs", "", "bun", "n", [(0, 4)], (5, 7), -1.5, -3.0, True)
+        self.assertEqual((lm_beam.lm_score, lm_beam.word_break_pending), (-3.0, True))
+        self.assertEqual(Beam.from_lm_beam(lm_beam), beam._replace(word_break_pending=True))
+        for b in (beam, lm_beam):
+            self.assertEqual(pickle.loads(pickle.dumps(b)), b)  # nosec B301
+            self.assertIs(type(copy.copy(b)), type(b))
+        # partial decoding returns LMBeams, which go back in for the next chunk
+        decoder = build_ctcdecoder(SAMPLE_LABELS, KENLM_MODEL_PATH)
+        beams, cached_lm_scores, cached_p_scores = decoder.get_starting_state()
+        beams = decoder.partial_decode_beams(
+            TEST_LOGITS[:5], cached_lm_scores, cached_p_scores, beams, processed_frames=0
+        )
+        self.assertTrue(beams)
+        self.assertTrue(all(type(b) is LMBeam for b in beams))
+        beams = decoder.partial_decode_beams(
+            TEST_LOGITS[5:],
+            cached_lm_scores,
+            cached_p_scores,
+            beams,
+            processed_frames=5,
+            is_end=True,
+        )
+        self.assertEqual(beams[0].text, "bugs bunny")
 
     def test_bpe_word_break_is_per_beam(self):
         # a token ending in a word boundary ("▁⁇▁") makes the next token of the same beam start a

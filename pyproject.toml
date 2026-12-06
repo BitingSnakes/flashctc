@@ -5,7 +5,7 @@ build-backend = "uv_build"
 
 [project]
 name = "flashctc"
-version = "0.7.0"
+version = "0.7.1"
 description = "CTC beam search decoder for speech recognition, with an optional flashlight-text C++ backend."
 readme = "README.md"
 requires-python = ">=3.10"

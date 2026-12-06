@@ -20,6 +20,7 @@ from typing import (
     Iterable,
     Iterator,
     List,
+    NamedTuple,
     Optional,
     Sequence,
     Tuple,
@@ -67,8 +68,9 @@ Frames = Tuple[int, int]
 WordFrames = Tuple[str, Frames]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class Beam:
+# The beams are named tuples: the search creates hundreds of thousands of them, and a tuple is
+# several times cheaper to create than a (frozen) dataclass instance.
+class Beam(NamedTuple):
     """Contains all the info needed for decoding a beam."""
 
     text: str
@@ -79,28 +81,33 @@ class Beam:
     partial_frames: Frames
     logit_score: float
     # BPE: the last token ended in a word boundary (like "▁⁇▁"), so the next one starts a new word
-    word_break_pending: bool = dataclasses.field(default=False, kw_only=True)
+    word_break_pending: bool = False
 
     @classmethod
-    def from_lm_beam(cls, lm_beam: "Beam") -> "Beam":
+    def from_lm_beam(cls, lm_beam: AnyBeam) -> Beam:
         """Create a Beam from an LMBeam by stripping out the LM score."""
-        return Beam(
-            text=lm_beam.text,
-            next_word=lm_beam.next_word,
-            partial_word=lm_beam.partial_word,
-            last_char=lm_beam.last_char,
-            text_frames=lm_beam.text_frames,
-            partial_frames=lm_beam.partial_frames,
-            logit_score=lm_beam.logit_score,
-            word_break_pending=lm_beam.word_break_pending,
-        )
+        return _new_tuple(Beam, (*lm_beam[:7], lm_beam[-1]))
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class LMBeam(Beam):
+class LMBeam(NamedTuple):
     """Contains everything in a beam plus an additional language model score."""
 
+    text: str
+    next_word: str
+    partial_word: str
+    last_char: Optional[str]
+    text_frames: List[Frames]
+    partial_frames: Frames
+    logit_score: float
     lm_score: float
+    word_break_pending: bool = False
+
+
+# a beam during the search: the beams kept after a frame still carry their LM score. Both start
+# with the same 7 fields and end with word_break_pending.
+AnyBeam = Union[Beam, LMBeam]
+# builds a named tuple from a tuple of all its fields, without the call to its generated __new__
+_new_tuple = tuple.__new__
 
 
 @dataclasses.dataclass(frozen=True)
@@ -251,13 +258,13 @@ def _merge_beams(beams: List[Beam]) -> List[Beam]:
             beam_dict[hash_idx] = beam
         else:
             # We've already seen this text - we want to combine the scores
-            beam_dict[hash_idx] = dataclasses.replace(
-                beam, logit_score=_sum_log_scores(beam_dict[hash_idx].logit_score, beam.logit_score)
+            beam_dict[hash_idx] = beam._replace(
+                logit_score=_sum_log_scores(beam_dict[hash_idx].logit_score, beam.logit_score)
             )
     return list(beam_dict.values())
 
 
-def _prune_history(beams: List[LMBeam], lm_order: int) -> List[Beam]:
+def _prune_history(beams: Sequence[AnyBeam], lm_order: int) -> List[Beam]:
     """Filter out beams that are the same over max_ngram history.
 
     Since n-gram language models have a finite history when scoring a new token, we can use that
@@ -280,8 +287,9 @@ def _prune_history(beams: List[LMBeam], lm_order: int) -> List[Beam]:
     # for each beam after this, check if we need to add it
     for lm_beam in beams:
         # hash based on history that can still affect lm scoring going forward
+        # the last words: rsplit only scans the end of the text
         hash_idx = (
-            tuple(lm_beam.text.split()[-min_n_history:]),
+            tuple(lm_beam.text.rsplit(None, min_n_history)[-min_n_history:]),
             lm_beam.partial_word,
             lm_beam.last_char,
             lm_beam.word_break_pending,
@@ -403,7 +411,7 @@ class BeamSearchDecoderCTC:
 
     def _get_lm_beams(
         self,
-        beams: List[Beam],
+        beams: Sequence[AnyBeam],
         hotword_scorer: HotwordScorer,
         cached_lm_scores: Dict[LMScoreCacheKey, LMScoreCacheValue],
         cached_partial_token_scores: Dict[str, float],
@@ -412,49 +420,51 @@ class BeamSearchDecoderCTC:
         """Update score by averaging logit_score and lm_score."""
         # get language model and see if exists
         language_model = self._language_model
+        new_beams = []
         # if no language model available then return raw score + hotwords as lm score
         if language_model is None:
             has_hotwords = not hotword_scorer.is_empty
-            new_beams = []
             for beam in beams:
-                new_text = _merge_tokens(beam.text, beam.next_word)
+                text, next_word, word_part, last_char, text_frames, part_frames, logit_score = beam[
+                    :7
+                ]
+                new_text = _merge_tokens(text, next_word)
                 # note that usually this gets scaled with alpha
-                lm_hw_score = beam.logit_score
+                lm_hw_score = logit_score
                 if has_hotwords:
                     lm_hw_score += hotword_scorer.score(
                         new_text
-                    ) + hotword_scorer.score_partial_token(beam.partial_word)
-
+                    ) + hotword_scorer.score_partial_token(word_part)
                 new_beams.append(
-                    LMBeam(
-                        text=new_text,
-                        next_word="",
-                        partial_word=beam.partial_word,
-                        last_char=beam.last_char,
-                        text_frames=beam.text_frames,
-                        partial_frames=beam.partial_frames,
-                        logit_score=beam.logit_score,
-                        lm_score=lm_hw_score,
-                        word_break_pending=beam.word_break_pending,
+                    _new_tuple(
+                        LMBeam,
+                        (
+                            new_text,
+                            "",
+                            word_part,
+                            last_char,
+                            text_frames,
+                            part_frames,
+                            logit_score,
+                            lm_hw_score,
+                            beam[-1],  # word_break_pending
+                        ),
                     )
                 )
             return new_beams
 
-        new_beams = []
         for beam in beams:
+            text, next_word, word_part, last_char, text_frames, part_frames, logit_score = beam[:7]
             # fast token merge
-            new_text = _merge_tokens(beam.text, beam.next_word)
+            new_text = _merge_tokens(text, next_word)
             cache_key = (new_text, is_eos)
             if cache_key not in cached_lm_scores:
-                _, prev_raw_lm_score, start_state = cached_lm_scores[(beam.text, False)]
-                score, end_state = language_model.score(
-                    start_state, beam.next_word, is_last_word=is_eos
-                )
+                _, prev_raw_lm_score, start_state = cached_lm_scores[(text, False)]
+                score, end_state = language_model.score(start_state, next_word, is_last_word=is_eos)
                 raw_lm_score = prev_raw_lm_score + score
                 lm_hw_score = raw_lm_score + hotword_scorer.score(new_text)
                 cached_lm_scores[cache_key] = (lm_hw_score, raw_lm_score, end_state)
-            lm_score, _, _ = cached_lm_scores[cache_key]
-            word_part = beam.partial_word
+            lm_score = cached_lm_scores[cache_key][0]
             if len(word_part) > 0:
                 if word_part not in cached_partial_token_scores:
                     # if prefix available in hotword trie use that, otherwise default to char trie
@@ -467,27 +477,28 @@ class BeamSearchDecoderCTC:
                             word_part
                         )
                 lm_score += cached_partial_token_scores[word_part]
-
             new_beams.append(
-                LMBeam(
-                    text=new_text,
-                    next_word="",
-                    partial_word=word_part,
-                    last_char=beam.last_char,
-                    text_frames=beam.text_frames,
-                    partial_frames=beam.partial_frames,
-                    logit_score=beam.logit_score,
-                    lm_score=beam.logit_score + lm_score,
-                    word_break_pending=beam.word_break_pending,
+                _new_tuple(
+                    LMBeam,
+                    (
+                        new_text,
+                        "",
+                        word_part,
+                        last_char,
+                        text_frames,
+                        part_frames,
+                        logit_score,
+                        logit_score + lm_score,
+                        beam[-1],  # word_break_pending
+                    ),
                 )
             )
-
         return new_beams
 
     def _partial_decode_logits(
         self,
         logits: NDArray[NpFloat],
-        beams: List[Beam],
+        beams: Sequence[AnyBeam],
         beam_width: int,
         beam_prune_logp: float,
         token_min_logp: float,
@@ -499,99 +510,88 @@ class BeamSearchDecoderCTC:
     ) -> List[Beam]:
         """Decode logits for a set of beams with warmed score caches."""
         language_model = self._language_model
+        is_bpe = self._is_bpe
         for frame_idx, logit_col in enumerate(logits, start=processed_frames):
-            # plain python numbers: arithmetic on numpy scalars is several times slower
             max_idx = int(logit_col.argmax())
             idx_list = set(np.flatnonzero(logit_col >= token_min_logp).tolist()) | {max_idx}
-            logit_list = logit_col.tolist()
+            # the fields of each beam as plain tuples, unpacked once per beam and token below
+            beam_fields = [(*beam[:7], beam[-1]) for beam in beams]
             new_beams: List[Beam] = []
             for idx_char in idx_list:
-                p_char = logit_list[idx_char]
+                # a python float: arithmetic on numpy scalars is several times slower
+                p_char = float(logit_col[idx_char])
                 char = self._idx2vocab[idx_char]
-                for beam in beams:
+                is_blank = char == ""
+                # bpe: a token with a leading word boundary starts a new word
+                starts_word = is_bpe and char[:1] == BPE_TOKEN
+                # some tokens are bounded on both sides like ▁⁇▁: the next token starts a new word;
+                # the lone BPE_TOKEN already leaves an empty partial word, so it does not
+                ends_word = is_bpe and len(char) > 1 and char[-1:] == BPE_TOKEN
+                clean_char = char[1:] if starts_word else char
+                if ends_word:
+                    clean_char = clean_char[:-1]
+                is_space = not is_bpe and char == " "
+                for (
+                    text,
+                    next_word,
+                    word_part,
+                    last_char,
+                    text_frames,
+                    part_frames,
+                    logit_score,
+                    word_break_pending,
+                ) in beam_fields:
                     # if only blank token or same token
-                    if char == "" or beam.last_char == char:
-                        new_part_frames = (
-                            beam.partial_frames
-                            if char == ""
-                            else (beam.partial_frames[0], frame_idx + 1)
-                        )
-                        new_beams.append(
-                            Beam(
-                                text=beam.text,
-                                next_word=beam.next_word,
-                                partial_word=beam.partial_word,
-                                last_char=char,
-                                text_frames=beam.text_frames,
-                                partial_frames=new_part_frames,
-                                logit_score=beam.logit_score + p_char,
-                                word_break_pending=beam.word_break_pending,
-                            )
+                    if is_blank or last_char == char:
+                        new_beam = (
+                            text,
+                            next_word,
+                            word_part,
+                            char,
+                            text_frames,
+                            part_frames if is_blank else (part_frames[0], frame_idx + 1),
+                            logit_score + p_char,
+                            word_break_pending,
                         )
                     # if bpe and leading space char, or the beam's last token ended a word
-                    elif self._is_bpe and (char[:1] == BPE_TOKEN or beam.word_break_pending):
-                        # some tokens are bounded on both sides like ▁⁇▁
-                        clean_char = char
-                        if char[:1] == BPE_TOKEN:
-                            clean_char = clean_char[1:]
-                        # the lone BPE_TOKEN already leaves an empty partial word, so the next
-                        # token starts a new word without a pending break
-                        word_break = len(char) > 1 and char[-1:] == BPE_TOKEN
-                        if word_break:
-                            clean_char = clean_char[:-1]
-                        new_frame_list = (
-                            beam.text_frames
-                            if beam.partial_word == ""
-                            else [*beam.text_frames, beam.partial_frames]
-                        )
-                        new_beams.append(
-                            Beam(
-                                text=beam.text,
-                                next_word=beam.partial_word,
-                                partial_word=clean_char,
-                                last_char=char,
-                                text_frames=new_frame_list,
-                                partial_frames=(frame_idx, frame_idx + 1),
-                                logit_score=beam.logit_score + p_char,
-                                word_break_pending=word_break,
-                            )
+                    elif starts_word or (is_bpe and word_break_pending):
+                        new_beam = (
+                            text,
+                            word_part,
+                            clean_char,
+                            char,
+                            text_frames if word_part == "" else [*text_frames, part_frames],
+                            (frame_idx, frame_idx + 1),
+                            logit_score + p_char,
+                            ends_word,
                         )
                     # if not bpe and space char
-                    elif not self._is_bpe and char == " ":
-                        new_frame_list = (
-                            beam.text_frames
-                            if beam.partial_word == ""
-                            else [*beam.text_frames, beam.partial_frames]
-                        )
-                        new_beams.append(
-                            Beam(
-                                text=beam.text,
-                                next_word=beam.partial_word,
-                                partial_word="",
-                                last_char=char,
-                                text_frames=new_frame_list,
-                                partial_frames=NULL_FRAMES,
-                                logit_score=beam.logit_score + p_char,
-                            )
+                    elif is_space:
+                        new_beam = (
+                            text,
+                            word_part,
+                            "",
+                            char,
+                            text_frames if word_part == "" else [*text_frames, part_frames],
+                            NULL_FRAMES,
+                            logit_score + p_char,
+                            False,
                         )
                     # general update of continuing token without space
                     else:
-                        new_part_frames = (
+                        new_beam = (
+                            text,
+                            next_word,
+                            word_part + char,
+                            char,
+                            text_frames,
                             (frame_idx, frame_idx + 1)
-                            if beam.partial_frames[0] < 0
-                            else (beam.partial_frames[0], frame_idx + 1)
+                            if part_frames[0] < 0
+                            else (part_frames[0], frame_idx + 1),
+                            logit_score + p_char,
+                            False,
                         )
-                        new_beams.append(
-                            Beam(
-                                beam.text,
-                                beam.next_word,
-                                beam.partial_word + char,
-                                char,
-                                beam.text_frames,
-                                new_part_frames,
-                                beam.logit_score + p_char,
-                            )
-                        )
+                    new_beams.append(_new_tuple(Beam, new_beam))
 
             # lm scoring and beam pruning
             new_beams = _merge_beams(new_beams)
@@ -611,14 +611,14 @@ class BeamSearchDecoderCTC:
                 lm_order = 1 if language_model is None else language_model.order
                 beams = _prune_history(trimmed_beams, lm_order=lm_order)
             else:
-                # an LMBeam is a Beam: the next frame reads only the Beam fields
-                beams = list(trimmed_beams)
+                # the next frame reads only the Beam fields of the LMBeams
+                beams = trimmed_beams
 
-        return [b if type(b) is Beam else Beam.from_lm_beam(b) for b in beams]
+        return [Beam.from_lm_beam(b) if isinstance(b, LMBeam) else b for b in beams]
 
     def _finalize_beams(
         self,
-        beams: Sequence[Beam],
+        beams: Sequence[AnyBeam],
         beam_width: int,
         beam_prune_logp: float,
         hotword_scorer: HotwordScorer,
@@ -628,15 +628,16 @@ class BeamSearchDecoderCTC:
         is_end: bool = False,
     ) -> List[LMBeam]:
         """Perform final language model scoring and sorting."""
+        new_beams: Sequence[AnyBeam]
         if force_next_word or is_end:
-            new_beams = []
+            closed_beams: List[Beam] = []
             for beam in beams:
                 new_token_times = (
                     beam.text_frames
                     if beam.partial_word == ""
                     else [*beam.text_frames, beam.partial_frames]
                 )
-                new_beams.append(
+                closed_beams.append(
                     Beam(
                         text=beam.text,
                         next_word=beam.partial_word,
@@ -647,9 +648,9 @@ class BeamSearchDecoderCTC:
                         logit_score=beam.logit_score,
                     ),
                 )
-            new_beams = _merge_beams(new_beams)
+            new_beams = _merge_beams(closed_beams)
         else:
-            new_beams = list(beams)
+            new_beams = beams
         scored_beams = self._get_lm_beams(
             new_beams,
             hotword_scorer,
@@ -744,7 +745,7 @@ class BeamSearchDecoderCTC:
         logits: NDArray[NpFloat],
         cached_lm_scores: LMScoreCache,
         cached_p_lm_scores: Dict[str, float],
-        beams: List[Beam],
+        beams: Sequence[AnyBeam],
         processed_frames: int,
         beam_width: int = DEFAULT_BEAM_WIDTH,
         beam_prune_logp: float = DEFAULT_PRUNE_LOGP,
