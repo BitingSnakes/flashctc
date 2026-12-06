@@ -9,6 +9,7 @@ librispeech-vocab.txt from https://www.openslr.org/11/:
 """
 
 import argparse
+import functools
 import json
 import logging
 import os
@@ -20,7 +21,6 @@ import numpy as np
 
 from flashctc import build_ctcdecoder
 from flashctc.flashlight_backend import FlashlightBeamSearchDecoderCTC
-
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLE_DATA = os.path.join(ROOT, "flashctc", "tests", "sample_data")
@@ -52,7 +52,9 @@ def build_inputs(n_noisy: int, noise: float, repeat: int, seed: int) -> Dict[str
     }
 
 
-def time_decode(decode: Callable[[np.ndarray], str], utterances: Sequence[np.ndarray], runs: int):
+def time_decode(
+    decode: Callable[[np.ndarray], str], utterances: Sequence[np.ndarray], runs: int
+) -> Tuple[float, List[str]]:
     """Decode every utterance `runs` times; return median seconds per pass and the texts."""
     texts = [decode(u) for u in utterances]  # warm up caches
     times = []
@@ -115,7 +117,9 @@ def main() -> None:
         print("|---|---|---|---|---|---|---|")
         for name, utts in inputs.items():
             py_time, py_texts = time_decode(
-                lambda u: py.decode(u, beam_width=beam_width, token_min_logp=args.token_min_logp),
+                functools.partial(
+                    py.decode, beam_width=beam_width, token_min_logp=args.token_min_logp
+                ),
                 utts,
                 args.runs,
             )

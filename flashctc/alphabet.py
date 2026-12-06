@@ -6,7 +6,6 @@ import logging
 import re
 from typing import Collection, List
 
-
 BPE_TOKEN = "▁"  # nosec # representation of token boundary in BPE alphabet
 UNK_TOKEN = "⁇"  # nosec # representation of special UNK token in regular alphabet
 UNK_BPE_TOKEN = "▁⁇▁"  # nosec # representation of special UNK token in BPE alphabet

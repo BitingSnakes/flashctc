@@ -22,7 +22,6 @@ from typing import (
     Optional,
     Sequence,
     Tuple,
-    TypeVar,
     Union,
 )
 import weakref
@@ -50,7 +49,6 @@ from .language_model import (
     LanguageModel,
     load_unigram_set_from_arpa,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -160,9 +158,6 @@ else:
     else:
         NpFloat = np.floating[NBitBase]
 
-FloatVar = TypeVar("FloatVar", bound=NpFloat)
-Shape = TypeVar("Shape")
-
 
 def _get_valid_pool(pool: Optional[Pool]) -> Optional[Pool]:
     """Return the pool if the pool is appropriate for multiprocessing."""
@@ -198,24 +193,20 @@ def _sum_log_scores(s1: float, s2: float) -> float:
     return log_sum
 
 
-def _log_softmax(
-    x: np.ndarray[Shape, np.dtype[FloatVar]],
-    axis: Optional[int] = None,
-) -> np.ndarray[Shape, np.dtype[FloatVar]]:
+def _log_softmax(x: NDArray[NpFloat], axis: Optional[int] = None) -> NDArray[NpFloat]:
     """Logarithm of softmax function, following implementation of scipy.special."""
     x_max = np.amax(x, axis=axis, keepdims=True)
     if x_max.ndim > 0:
         x_max[~np.isfinite(x_max)] = 0
     elif not np.isfinite(x_max):
-        x_max = 0  # pylint: disable=R0204
+        x_max = np.zeros_like(x_max)
     tmp = x - x_max
-    exp_tmp: np.ndarray[Shape, np.dtype[FloatVar]] = np.exp(tmp)
+    exp_tmp = np.exp(tmp)
     # suppress warnings about log of zero
     with np.errstate(divide="ignore"):
         s = np.sum(exp_tmp, axis=axis, keepdims=True)
-        out: np.ndarray[Shape, np.dtype[FloatVar]] = np.log(s)
-    out = tmp - out
-    return out
+        out = np.log(s)
+    return tmp - out  # type: ignore[no-any-return]
 
 
 def _to_log_probs(logits: NDArray[NpFloat]) -> NDArray[NpFloat]:
@@ -1032,7 +1023,11 @@ class BeamSearchDecoderCTC:
 
     @classmethod
     def load_from_hf_hub(  # type: ignore
-        cls, model_id: str, cache_dir: Optional[str] = None, **kwargs: Any
+        cls,
+        model_id: str,
+        cache_dir: Optional[str] = None,
+        revision: Optional[str] = None,
+        **kwargs: Any,
     ) -> "BeamSearchDecoderCTC":
         """Class method to load model from https://huggingface.co/ .
 
@@ -1042,6 +1037,9 @@ class BeamSearchDecoderCTC:
                 organization name, like ``kensho/5gram-spanish-kenLM``. For more information, please
                 take a look at https://huggingface.co/docs/hub/main.
             cache_dir: path to where the language model should be downloaded and cached.
+            revision: git revision (branch, tag or commit hash) of the model repo to download;
+                the latest version if None. Pin a commit hash to always load the same files.
+            kwargs: passed to ``huggingface_hub.snapshot_download``
 
         Returns:
             instance of BeamSearchDecoderCTC
@@ -1063,7 +1061,7 @@ class BeamSearchDecoderCTC:
             )
 
         cached_directory = snapshot_download(  # pylint: disable=not-callable
-            model_id, cache_dir=cache_dir, **kwargs
+            model_id, cache_dir=cache_dir, revision=revision, **kwargs
         )
 
         return cls.load_from_dir(cached_directory)

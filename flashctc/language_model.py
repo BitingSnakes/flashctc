@@ -22,7 +22,6 @@ from .constants import (
     LOG_BASE_CHANGE_FACTOR,
 )
 
-
 logger = logging.getLogger(__name__)
 
 try:

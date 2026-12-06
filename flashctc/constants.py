@@ -1,6 +1,5 @@
 import math
 
-
 # default parameters for decoding (can be modified)
 DEFAULT_ALPHA = 0.5
 DEFAULT_BETA = 1.5

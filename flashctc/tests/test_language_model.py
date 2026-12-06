@@ -12,7 +12,6 @@ from ..constants import LOG_BASE_CHANGE_FACTOR
 from ..language_model import HotwordScorer, LanguageModel, MultiLanguageModel
 from .helpers import TempfileTestCase
 
-
 CUR_PATH = os.path.dirname(os.path.abspath(__file__))
 KENLM_BINARY_PATH = os.path.join(CUR_PATH, "sample_data", "bugs_bunny_kenlm.arpa")
 

@@ -4,7 +4,6 @@ import unittest
 from nbconvert.preprocessors import ExecutePreprocessor  # type: ignore
 import nbformat  # type: ignore
 
-
 CUR_PATH = os.path.dirname(os.path.abspath(__file__))
 TUTORIALS_PATH = os.path.join(CUR_PATH, "..", "..", "tutorials")
 

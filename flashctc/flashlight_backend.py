@@ -51,7 +51,6 @@ from .constants import (
 from .decoder import NpFloat, OutputBeam, WordFrames, _to_log_probs
 from .language_model import load_unigram_set_from_arpa
 
-
 try:
     from flashlight.lib.text.decoder import (  # type: ignore
         CriterionType,
@@ -167,8 +166,7 @@ class FlashlightBeamSearchDecoderCTC:
         """
         if LexiconDecoder is None:
             raise ImportError(
-                "The flashlight backend needs flashlight-text: "
-                "pip install flashctc[flashlight]"
+                "The flashlight backend needs flashlight-text: " "pip install flashctc[flashlight]"
             )
         alphabet = Alphabet.build_alphabet(labels)
         self._is_bpe = alphabet.is_bpe
