@@ -8,7 +8,7 @@ name = "flashctc"
 version = "0.7.0"
 description = "CTC beam search decoder for speech recognition, with an optional flashlight-text C++ backend."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors =  [
     {name = "Kensho Technologies, LLC."},
 ]
@@ -24,7 +24,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",

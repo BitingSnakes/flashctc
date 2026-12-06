@@ -110,7 +110,7 @@ For more details on how to use all of the features, have a look at the [main tut
 
 An optional backend runs the beam search in C++ with
 [flashlight-text](https://github.com/flashlight/text) (`pip install flashctc[flashlight]`;
-flashlight-text has prebuilt wheels for Python 3.9-3.12).
+flashlight-text has prebuilt wheels up to Python 3.12).
 It needs a KenLM word model; BPE alphabets also need the SentencePiece model of the acoustic
 model, to spell the words of the unigram list in pieces:
 
