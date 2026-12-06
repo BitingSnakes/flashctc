@@ -45,8 +45,8 @@ dependencies = [
 ]
 
 [project.urls]
-source = "https://github.com/BitingSnakes/pyctcdecode"
-issues = "https://github.com/BitingSnakes/pyctcdecode/issues"
+source = "https://github.com/BitingSnakes/flashctc"
+issues = "https://github.com/BitingSnakes/flashctc/issues"
 upstream = "https://github.com/kensho-technologies/pyctcdecode"
 
 [project.optional-dependencies]
